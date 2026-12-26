@@ -56,6 +56,7 @@ PORT = int(os.environ.get("BEATFINDER_PORT", 8765))
 HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 MAX_UPLOAD = 200 * 1024 * 1024
 lock = threading.Lock()
+SHORT, LONG = 12, 40  # seconds: how small or big a part someone can choose
 CLOSE = 58  # by ear: 50 is two random songs, so only build on beats clearly above that
 
 
@@ -141,7 +142,7 @@ def learned(ear):
 
 def view(s):
     keep = ("id", "name", "seconds", "bpm", "key", "hook_start", "hook_length", "hook_score")
-    return {**{k: s[k] for k in keep}, "video": s.get("video")}
+    return {**{k: s[k] for k in keep}, "video": s.get("video"), "auto": s.get("auto")}
 
 
 def find_seeds(songs):
@@ -384,8 +385,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/heard":
                 return self.reply(self.heard(self.headers.get("X-Id", ""), self.headers.get("X-Seconds", "0"), body))
             if path == "/api/tune":
-                return self.reply(self.tune(self.headers.get("X-Id", ""), self.headers.get("X-Start", "0"), body))
-            action = {"/api/link": self.link, "/api/pick": self.pick, "/api/find": self.find, "/api/like": self.like,
+                return self.reply(self.tune(self.headers.get("X-Id", ""), self.headers.get("X-Start", "0"), body, float(self.headers.get("X-Chosen", "0"))))
+            action = {"/api/link": self.link, "/api/part": self.part, "/api/pick": self.pick, "/api/find": self.find, "/api/like": self.like,
                       "/api/more": self.more, "/api/nope": self.nope, "/api/grow": self.grow, "/api/restore": self.restore, "/api/blocked": self.blocked,
                       "/api/forget": self.forget, "/api/update": self.update, "/api/newer": self.newer}.get(path)
             if not action:
@@ -448,23 +449,22 @@ class Handler(BaseHTTPRequestHandler):
         links[video_id] = found
         return found
 
-    def tune(self, video_id, start, body):
-        """Sound the page heard while a pasted link played. Measured, then forgotten: only the numbers and the link are kept."""
-        info = links.get(video_id)
-        if not info:
-            raise ValueError("Paste that link again.")
-        wave = np.frombuffer(body[:len(body) // 4 * 4], dtype="<f4")
-        if len(wave) < listen.SR * 20 or not np.isfinite(wave).all() or np.sqrt(np.mean(wave ** 2)) < 1e-4:
-            raise ValueError("I couldn't hear that one. Turn the volume up a little and try again.")
+    def part(self, q):
+        """The person chose which part of a song file to go by. (A YouTube song is played again instead, see tune.)"""
+        song = library[q["id"]]
+        first, last = float(q["from"]), float(q["to"])
+        if song.get("video") or not (0 <= first and SHORT - 0.5 <= last - first <= LONG + 0.5 and last <= song["seconds"] + 1):
+            raise ValueError(f"Pick a part between {SHORT} and {LONG} seconds long.")
+        new = {**song, "auto": song.get("auto") or [song["hook_start"], song["hook_length"]], "hook_start": round(first, 1), "hook_length": round(last - first, 1)}
         warm.wait()
-        try:
-            with measuring:
-                song, ear = analyze.measure(wave.copy()), listen.sound(wave.copy())
-        except Exception:
-            raise ValueError("I couldn't find a beat in that one.")
-        address = f"https://www.youtube.com/watch?v={video_id}"
-        song.update(name=info["title"], path=address, video=video_id, seconds=info["seconds"], id=song_id(address),
-                    hook_start=round(max(0.0, float(start)) + song["hook_start"], 1), artists=analyze.artists_of_video(info["title"], info["channel"]))
+        with measuring:
+            ear = listen.hear_song(new)
+        if not ear:
+            raise ValueError("I couldn't open that song. The file may have moved.")
+        self.keep_part(new, ear)
+        return snapshot()
+
+    def keep_part(self, song, ear):
         with ears:
             sounds[song["id"]] = ear
             save("sounds.json", sounds)
@@ -474,6 +474,34 @@ class Handler(BaseHTTPRequestHandler):
                 state["picked"].append(song["id"])
             save("library.json", list(library.values()))
             save("state.json", state)
+
+    def tune(self, video_id, start, body, chosen=0.0):
+        """Sound the page heard while a pasted link played. Measured, then forgotten: only the numbers and the link are kept."""
+        address = f"https://www.youtube.com/watch?v={video_id}"
+        have, info = library.get(song_id(address)), links.get(video_id)
+        if not info and not have:
+            raise ValueError("Paste that link again.")
+        wave = np.frombuffer(body[:len(body) // 4 * 4], dtype="<f4")
+        if len(wave) < listen.SR * (SHORT - 3 if chosen else 20) or not np.isfinite(wave).all() or np.sqrt(np.mean(wave ** 2)) < 1e-4:
+            raise ValueError("I couldn't hear that one. Turn the volume up a little and try again.")
+        warm.wait()
+        try:
+            with measuring:
+                song = {} if have else analyze.measure(wave.copy())
+                ear = listen.sound(wave.copy(), whole=bool(chosen))
+        except Exception:
+            raise ValueError("I couldn't find a beat in that one.")
+        first = max(0.0, float(start))
+        if have:  # a new part of a song you already have: its speed and key stay
+            song = {**have, "auto": have.get("auto") or [have["hook_start"], have["hook_length"]]}
+        else:
+            song.update(name=info["title"], path=address, video=video_id, seconds=info["seconds"], id=song_id(address),
+                        hook_start=round(first + song["hook_start"], 1), artists=analyze.artists_of_video(info["title"], info["channel"]))
+            if chosen:
+                song["auto"] = [info["start"], min(26, info["seconds"] - info["start"])]
+        if chosen:
+            song.update(hook_start=round(first, 1), hook_length=round(max(SHORT, min(LONG, chosen)), 1))  # the length that was picked, even if a moment was lost while loading
+        self.keep_part(song, ear)
         return snapshot()
 
     def heard(self, video_id, seconds, body):
@@ -605,7 +633,7 @@ class Handler(BaseHTTPRequestHandler):
             newest = info["info"]["version"]
             have = (DATA / "yt.txt").read_text().strip()[3:] if (DATA / "yt.txt").exists() else yt_dlp.version.__version__
             if number(newest) <= max(number(have), number(yt_dlp.version.__version__)):
-                return {"text": "You already have the newest version."}
+                return {"text": "YouTube search is up to date. To update the app itself, use Beat Finder updates."}
             wheel = next(f for f in info["urls"] if f["filename"].endswith("-none-any.whl"))
             with urllib.request.urlopen(wheel["url"], timeout=60) as r:
                 body = r.read()

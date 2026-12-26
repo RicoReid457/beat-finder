@@ -25,9 +25,9 @@ def loudest(y):
     return y[best:best + size]
 
 
-def sound(y):
+def sound(y, whole=False):
     librosa = analyze.sound_tools()
-    y = loudest(y)
+    y = y if whole else loudest(y)
     y = y / (np.sqrt(np.mean(y ** 2)) + 1e-9) * 0.1  # same loudness for every beat
     stft = librosa.stft(y, hop_length=HOP)
     tonal, hits = librosa.decompose.hpss(stft)
@@ -83,6 +83,13 @@ def hear_file(path, start=0.0, clip=CLIP):
 
 
 def hear_song(song):
+    if song.get("auto"):  # the person chose the part, so listen to exactly that
+        try:
+            y = analyze.decode(song["path"])
+        except ValueError:
+            return None
+        first = int(song["hook_start"] * SR)
+        return sound(y[first:first + int(song["hook_length"] * SR)], whole=True)
     return hear_file(song["path"], song["hook_start"])
 
 

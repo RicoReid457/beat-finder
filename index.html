@@ -57,6 +57,11 @@ aside section + section { margin-top:32px; }
 #drop { border:2px dashed var(--line); border-radius:16px; padding:16px; margin-top:14px; display:flex; align-items:center; gap:14px; transition:transform .28s var(--spring); }
 #drop.over { border-color:var(--yellow); transform:scale(1.04); }
 #linkRow { display:flex; gap:8px; margin-top:12px; } #linkRow input { margin:0; flex:1; min-width:0; } #linkRow button { flex:none; }
+#where { margin-top:10px; gap:6px; } #where button,.cut button { padding:7px 12px; font-size:14.5px; } #where button[aria-pressed=true],.cut .use,.cut .use:hover { background:var(--yellow); color:var(--ink); }
+.change,.change:hover { background:none; padding:4px 0; min-height:0; font-size:14px; font-weight:600; color:var(--text); text-decoration:underline; text-underline-offset:3px; }
+.cut { background:var(--panel); border-radius:16px; padding:14px; margin:6px 0 12px; display:grid; gap:12px; box-shadow:inset 0 0 0 3px var(--yellow); }
+.cut label { display:grid; grid-template-columns:62px 1fr 40px; gap:10px; align-items:center; font-weight:600; font-size:14.5px; } .cut output { font-variant-numeric:tabular-nums; text-align:right; }
+.map { position:relative; height:14px; border-radius:7px; background:var(--lift); overflow:hidden; } .map i { position:absolute; top:0; bottom:0; background:var(--yellow); border-radius:7px; }
 #tube { background:var(--panel); border-radius:16px; overflow:hidden; margin-top:12px; box-shadow:inset 0 0 0 3px var(--yellow); padding:3px; }
 #tube .screen { border-radius:13px 13px 0 0; overflow:hidden; } #tube .under { display:flex; gap:12px; align-items:center; padding:12px; } #tube .under > div { flex:1; min-width:0; }
 summary { cursor:pointer; font-weight:600; padding:12px 0; }
@@ -171,6 +176,7 @@ dialog::backdrop { background:#000b; }
       <input id="linkBox" type="text" placeholder="Or paste a YouTube link" aria-label="Paste a YouTube link" autocomplete="off" spellcheck="false">
       <button id="linkAdd">Add link</button>
     </form>
+    <div id="where" class="row"><span class="dim">Listen to its</span></div>
     <div id="tube" hidden>
       <div class="screen" id="tubeScreen"></div>
       <div class="under"><div><p class="name" id="tubeName"></p><span class="left" id="tubeLeft"></span><div class="bar"><i id="tubeBar"></i></div></div><button id="tubeStop">Stop</button></div>
@@ -299,24 +305,27 @@ function playHook(s) {
   if (scanning) { scanning = false; show(); }
   stopBeats();
   hookSong = s.id;
-  if (s.video) { openTube(s.video, s.name, Math.floor(s.hook_start)); draw(); return; }
+  if (s.video) { openTube(s.video, s.name, Math.floor(piece(s).start)); draw(); return; }
   player.volume = volume / 100;
-  player.src = "/audio?id=" + s.id + "#t=" + s.hook_start;
+  player.src = "/audio?id=" + s.id + "#t=" + piece(s).start;
   player.play().catch(e => { if (e.name === "AbortError") return; stopHook(); say("I couldn't play that song. The file may have moved.", true); });
   draw();
 }
 function stopHook() { player.pause(); if (hookSong && tune) closeTube(); hookSong = null; draw(); }
+// The part of a song it goes by: its hook, or whatever you chose. While you are choosing, play what the sliders say.
+let part = null;  // { id, from, to } while the picker is open
+const piece = s => part?.id === s.id ? { start:part.from, length:part.to - part.from } : { start:s.hook_start, length:s.hook_length };
 const clock = secs => Math.floor(secs / 60) + ":" + String(Math.floor(secs % 60)).padStart(2, "0");
 function progress(s) {
   // Before the player has jumped to the hook its clock reads 0, so never go below the start.
-  const done = Math.min(s.hook_length, Math.max(0, (tune ? tune.time : player.currentTime) - s.hook_start));
-  return { left: clock(Math.ceil(s.hook_length - done)) + " left", width: 100 * done / s.hook_length + "%" };
+  const p = piece(s), done = Math.min(p.length, Math.max(0, (tune ? tune.time : player.currentTime) - p.start));
+  return { left: clock(Math.ceil(p.length - done)) + " left", width: 100 * done / p.length + "%" };
 }
 player.ontimeupdate = hookMoved;
 function hookMoved() {
   const s = state.library.find(x => x.id === hookSong);
   if (!s) return;
-  if ((tune ? tune.time : player.currentTime) >= s.hook_start + s.hook_length) { stopHook(); return; }
+  if ((tune ? tune.time : player.currentTime) >= piece(s).start + piece(s).length) { stopHook(); return; }
   const at = progress(s);
   document.querySelectorAll(".left").forEach(n => n.textContent = at.left);
   document.querySelectorAll(".bar i").forEach(n => n.style.width = at.width);
@@ -329,14 +338,73 @@ function songRow(s, picked) {
     el("button", { className:"icon" + (on ? " on" : ""), ariaLabel:(on ? "Stop " : "Play hook of ") + s.name, onclick:() => playHook(s) }, icon(on ? "stop" : "play")),
     el("div", { className:"about" }, el("p", { className:"name", textContent:s.name, title:s.name }),
       el("span", { className:"dim", textContent:`${s.bpm} BPM, ${s.key}, ` }),
-      on ? el("span", { className:"left", textContent:progress(s).left }) : el("span", { className:"dim", textContent:clock(Math.ceil(s.hook_length)) + " hook" }),
-      on ? el("div", { className:"bar" }, el("i", { style:"width:" + progress(s).width })) : null),
+      on ? el("span", { className:"left", textContent:progress(s).left }) : el("span", { className:"dim", textContent:clock(Math.round(s.hook_length)) + (s.auto ? " part" : " hook") }),
+      on ? el("div", { className:"bar" }, el("i", { style:"width:" + progress(s).width })) : null,
+      picked && part?.id !== s.id ? el("div", {}, el("button", { className:"change", textContent:"Change part", ariaLabel:"Change the part used from " + s.name, disabled:!!learning, onclick:() => openPart(s) })) : null),
     el("button", { className:"icon", ariaLabel:(picked ? "Remove " : "Add ") + s.name,
       onclick:() => call("/api/pick", { id:s.id, on:!picked }).then(update).catch(e => say(e.message, true)) }, icon(picked ? "close" : "add")));
 }
+// Choosing the part: where it starts and where it finishes
+const SHORT = 12, LONG = 40, USUAL = 26;
+function openPart(s) {
+  stopHook(); part = { id:s.id, from:Math.round(s.hook_start), to:Math.round(s.hook_start + s.hook_length) };
+  movePart(s, "to", part.to); draw(); document.querySelector(".cut input")?.focus({ preventScroll:true });
+}
+const songEnd = s => Math.floor(s.seconds) - (s.video ? 2 : 0);  // YouTube shows other videos right at the end
+function movePart(s, side, value) {  // moving one end pushes the other, so the part is never too short or too long
+  const end = songEnd(s), fit = (v, low, high) => Math.max(low, Math.min(high, v));
+  if (side === "from") { part.from = fit(value, 0, Math.max(0, end - SHORT)); part.to = fit(part.to, Math.min(end, part.from + SHORT), Math.min(end, part.from + LONG)); }
+  else { part.to = fit(value, Math.min(end, SHORT), end); part.from = fit(part.from, Math.max(0, part.to - LONG), Math.max(0, part.to - SHORT)); }
+}
+function cutBox(s) {
+  const end = songEnd(s), from = el("input", { type:"range", min:0, max:end, step:1, ariaLabel:"Where it starts" }), to = el("input", { type:"range", min:0, max:end, step:1, ariaLabel:"Where it finishes" });
+  const a = el("output"), b = el("output"), mark = el("i"), note = el("p", { className:"dim" }), box = el("div", { className:"cut" });
+  const paint = () => {
+    from.value = part.from; to.value = part.to; a.textContent = clock(part.from); b.textContent = clock(part.to);
+    mark.style.left = 100 * part.from / end + "%"; mark.style.width = 100 * (part.to - part.from) / end + "%";
+    note.textContent = `${part.to - part.from} seconds.` + (s.video ? " Use this part plays it once so I can listen." : "");
+  };
+  const move = (side, v) => { movePart(s, side, v); paint(); };
+  const jump = (first, last) => { if (hookSong) stopHook(); part.from = Math.max(0, Math.round(first)); part.to = Math.min(end, Math.round(last)); movePart(s, "to", part.to); draw(); };
+  from.oninput = e => move("from", +e.target.value); to.oninput = e => move("to", +e.target.value);
+  from.onchange = to.onchange = () => { if (hookSong === s.id) stopHook(); };  // once you let go, Hear it plays the new part
+  const best = s.auto || [s.hook_start, s.hook_length];
+  box.append(el("strong", { textContent:"Pick the part I go by" }),
+    el("div", { className:"row", style:"gap:6px" }, el("button", { textContent:"Start", onclick:() => jump(0, USUAL) }),
+      el("button", { textContent:"Best part", onclick:() => jump(best[0], best[0] + best[1]) }), el("button", { textContent:"Finish", onclick:() => jump(end - USUAL, end) })),
+    el("div", { className:"map", ariaHidden:"true" }, mark), el("label", {}, "Starts", from, a), el("label", {}, "Finishes", to, b), note,
+    el("div", { className:"row", style:"gap:6px" }, el("button", { className:"use", textContent:"Use this part", disabled:!!learning, onclick:e => usePart(s, e.currentTarget) }),
+      el("button", { textContent:hookSong === s.id ? "Stop" : "Hear it", onclick:() => playHook(s) }), el("button", { textContent:"Cancel", onclick:() => { stopHook(); part = null; draw(); } })));
+  paint();
+  return box;
+}
+async function usePart(s, button) {
+  if (learning || busy) return;
+  const { from, to } = part; button.disabled = true;
+  if (s.video) {
+    try { await openEars("Use this part"); } catch (e) { say(e.message, true); button.disabled = false; return; }
+    if (scanning) { scanning = false; show(); }
+    stopHook(); stopBeats(); part = null;
+    try {
+      const got = await listenTo(s.video, s.name, from, to - from);
+      if (!got) { say("Stopped, so the part stays as it was."); return; }
+      update(await call("/api/tune", got.clip, { "X-Id":s.video, "X-Start":String(from), "X-Chosen":String(to - from) }));
+    } catch (e) { say(e.message, true); return; }
+    finally { learning = null; setFollow(wanted); draw(); }
+  } else {
+    stopHook(); say("Studying that part of " + s.name);
+    try { const fresh = await call("/api/part", { id:s.id, from, to }); part = null; update(fresh); }
+    catch (e) { button.disabled = false; say(e.message, true); return; }
+  }
+  say(`Now I go by ${clock(from)} to ${clock(to)} of ${s.name}. Press Find beats when you're ready.`);
+  if (beats.length) call("/api/restore", { beats }).then(r => {  // the scores depend on the part, so freshen them
+    const by = new Map(r.beats.map(b => [b.id, b.match])); for (const b of beats) if (by.has(b.id)) b.match = by.get(b.id);
+    remember(); if (tab === "beats" && !now && !scanning && !busy) { const said = $("status").textContent; show(); say(said); } }).catch(() => {});
+}
 function draw() {
-  const by = Object.fromEntries(state.library.map(s => [s.id, s]));
-  $("picked").replaceChildren(...state.picked.map(i => songRow(by[i], true)));
+  const by = Object.fromEntries(state.library.map(s => [s.id, s])); if (part && !state.picked.includes(part.id)) part = null;
+  $("where").replaceChildren($("where").firstChild, ...[["best", "Best part"], ["start", "Start"], ["finish", "Finish"]].map(([k, label]) => el("button", { type:"button", textContent:label, ariaPressed:String(spot === k), onclick:() => { spot = k; keep.set("spot", k); draw(); } })));
+  $("picked").replaceChildren(...state.picked.flatMap(i => part?.id === i ? [songRow(by[i], true), cutBox(by[i])] : [songRow(by[i], true)]));
   if (!state.picked.length) $("picked").append(el("p", { className:"dim", textContent:"No songs yet. Add one you like, or as many as you want." }));
   const scroll = $("library").scrollTop, want = $("filter").value.trim().toLowerCase();
   const rest = state.library.filter(s => !state.picked.includes(s.id) && s.name.toLowerCase().includes(want));
@@ -397,6 +465,7 @@ addEventListener("message", e => {
   if (now.state === 0 && before !== 0 && !scanning && auto) playNext();
 });
 // One of your own songs that came from a YouTube link, playing beside your songs
+let spot = keep.get("spot", "best");  // which part of a new link to listen to
 let tune = null, learning = null;  // tune: the small player. learning: the link being listened to
 function openTube(id, title, start) {
   closeTube();
@@ -828,6 +897,25 @@ async function add(files) {
 }
 // Adding a YouTube link: play it here, listen, and keep only the measurements
 const LINK = /(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:[^\s#]*?&)?v=|shorts\/|embed\/|live\/|v\/)|youtu\.be\/)([\w-]{11})/gi;
+async function listenTo(id, title, start, secs, count = "") {  // gives the sound and where it began, or null if stopped
+  learning = { need:secs * RATE }; setFollow(false); draw();
+  say(`Listening to ${title}${count}. It plays out loud for about ${secs} seconds.`);
+  const mine = openTube(id, title, start); let still = 0, paused = 0;
+  while (tune === mine && !mine.error && mine.size < learning.need && still < (mine.size ? 8000 : 30000)) {
+    const before = mine.size;
+    await pause(200);
+    if (mine.size === before && mine.state !== 2) still += 200; else if (mine.size > before) still = 0;
+    paused = mine.state === 2 ? paused + 200 : 0;
+    if (paused === 1600) mine.frame.contentWindow?.postMessage(JSON.stringify({ event:"command", func:"playVideo", args:[] }), YT);  // another player can pause it by accident
+    if (mine.state === 0 && mine.size >= 0.77 * learning.need) break;  // it ended a little early, and that is enough
+    $("tubeLeft").textContent = paused > 3000 ? "Paused. Press play on the video to go on." : mine.size ? `Listening, ${clock(Math.ceil(secs - mine.size / RATE))} left` : "Starting"; $("tubeBar").style.width = 100 * mine.size / learning.need + "%";
+  }
+  if (tune !== mine) return null;
+  if (mine.error) throw new Error(BLOCKED.includes(mine.error) ? "It only plays on YouTube itself. Try another upload of it." : "YouTube wouldn't play it. Try again in a minute.");
+  if (mine.size < 0.77 * learning.need) { closeTube(); throw new Error("I couldn't hear it. Try again and keep tab audio switched on."); }
+  closeTube(); say(`Finding what makes ${title} hit${count}`);
+  return { clip:new Blob(mine.clip), from:mine.from };
+}
 async function addLinks(text) {
   if (learning || busy) { say("One moment, I'm still busy with the last one.", true); return; }
   const ids = [...new Set([...text.matchAll(LINK)].map(m => m[1]))].slice(0, 6);
@@ -848,24 +936,10 @@ async function addLinks(text) {
     try {
       say("Looking up that link" + count);
       const v = await call("/api/link", { id }); name = v.title;
-      const secs = Math.min(26, v.seconds - 6);
-      learning.need = secs * RATE; setFollow(false);
-      say(`Listening to ${v.title}${count}. It plays out loud for about ${secs} seconds.`);
-      const mine = openTube(id, v.title, v.start); let still = 0, paused = 0;
-      while (tune === mine && !mine.error && mine.size < learning.need && still < (mine.size ? 8000 : 30000)) {
-        const before = mine.size;
-        await pause(200);
-        if (mine.size === before && mine.state !== 2) still += 200; else if (mine.size > before) still = 0;
-        paused = mine.state === 2 ? paused + 200 : 0;
-        if (paused === 1600) mine.frame.contentWindow?.postMessage(JSON.stringify({ event:"command", func:"playVideo", args:[] }), YT);  // another player can pause it by accident
-        if (mine.state === 0 && mine.size >= 20 * RATE) break;  // it ended a little early, and that is enough
-        $("tubeLeft").textContent = paused > 3000 ? "Paused. Press play on the video to go on." : mine.size ? `Listening, ${clock(Math.ceil(secs - mine.size / RATE))} left` : "Starting"; $("tubeBar").style.width = 100 * mine.size / learning.need + "%";
-      }
-      if (tune !== mine) { say(added ? "Stopped. The songs before this one were added." : "Stopped, so nothing was added."); learning = null; setFollow(wanted); draw(); return; }
-      if (mine.error) throw new Error(BLOCKED.includes(mine.error) ? "It only plays on YouTube itself. Try another upload of it." : "YouTube wouldn't play it. Try again in a minute.");
-      if (mine.size < 20 * RATE) throw new Error("I couldn't hear it. Try again and keep tab audio switched on.");
-      closeTube(); say(`Finding the hook of ${v.title}${count}`);
-      update(await call("/api/tune", new Blob(mine.clip), { "X-Id":id, "X-Start":String(mine.from) })); added++;
+      const secs = Math.min(USUAL, v.seconds - 6), first = spot === "start" ? 0 : spot === "finish" ? Math.max(0, v.seconds - secs - 2) : v.start;
+      const got = await listenTo(id, v.title, first, secs, count);
+      if (!got) { say(added ? "Stopped. The songs before this one were added." : "Stopped, so nothing was added."); learning = null; setFollow(wanted); draw(); return; }
+      update(await call("/api/tune", got.clip, { "X-Id":id, "X-Start":String(spot === "best" ? got.from : first), ...(spot === "best" ? {} : { "X-Chosen":String(secs) }) })); added++;
     } catch (e) { bad.push(name ? `${name}: ${e.message}` : e.message); failed.push("https://youtu.be/" + id); closeTube(); }
   }
   learning = null; setFollow(wanted); draw();
