@@ -29,16 +29,25 @@ p { margin:0; } a { color:var(--text); }
 .main,.main:hover { background:var(--yellow); color:var(--ink); }
 
 /* The cover */
-header { position:relative; overflow:hidden; background:var(--red); color:var(--ink); padding:clamp(22px,3vw,40px) clamp(16px,4vw,56px); min-height:clamp(230px,24vw,320px); display:flex; flex-direction:column; justify-content:space-between; gap:18px; }
-h1 { font:400 clamp(58px,11.5vw,168px)/.95 var(--poster); margin:0; letter-spacing:-.01em; position:relative; }
+header { position:sticky; top:calc(68px - var(--tall,9999px)); z-index:8; box-shadow:0 3px 0 var(--ink),0 10px 24px var(--shade); overflow:hidden; background:var(--red); color:var(--ink); padding:clamp(22px,3vw,40px) clamp(16px,4vw,56px); min-height:clamp(230px,24vw,320px); display:flex; flex-direction:column; justify-content:space-between; gap:18px; }
+h1 { font:400 clamp(58px,11.5vw,168px)/.95 var(--poster); margin:0; letter-spacing:-.01em; position:relative; align-self:flex-start; white-space:nowrap; transform-origin:0 0; }
 header .row { position:relative; gap:16px; }
-header p { font-weight:600; max-width:44ch; }
+header p { font-weight:600; max-width:44ch; pointer-events:none; }
 #go,#go:hover { background:var(--ink); color:#f6f1e8; font-size:18px; padding:14px 26px; border-radius:16px; }
-#disc { position:absolute; right:clamp(-70px,2vw,60px); top:50%; width:clamp(230px,31vw,430px); aspect-ratio:1; margin-top:calc(clamp(230px,31vw,430px)/-2); border-radius:50%;
+#disc { position:absolute; pointer-events:none; right:clamp(-70px,2vw,60px); top:50%; width:clamp(230px,31vw,430px); aspect-ratio:1; margin-top:calc(clamp(230px,31vw,430px)/-2); }
+#disc i { display:block; height:100%; border-radius:50%;
   background:radial-gradient(circle,var(--red) 0 7%,#dcd8d8 7.3% 9%,#8d888b 9.3% 16%,transparent 16.3%),radial-gradient(circle,transparent 0 66%,#0002 66.3% 67%,transparent 67.3%),conic-gradient(#f4f2f2,#b9b4b8 12%,#ffe9b0 18%,#ffb3a8 23%,#c9c4c8 30%,#fbfafa 42%,#aaa5a9 52%,#bfe0ff 60%,#ffd0e4 65%,#c2bdc1 72%,#f8f6f6 84%,#a7a2a6 93%,#f4f2f2);
   animation:spin 3.4s linear infinite paused; }
-.live #disc { animation-play-state:running; }
+.live #disc i { animation-play-state:running; }
 @keyframes spin { to { transform:rotate(1turn); } }
+/* Scrolling down rolls the cover up into a slim bar. fitBar() works out where each piece lands. */
+html { scroll-padding-top:84px; }
+@supports (animation-timeline:scroll()) {
+  .roll { animation:roll linear both; animation-timeline:scroll(root); animation-range:0 calc(var(--tall,9999px) - 68px); }
+  header p { animation:fade linear both; animation-timeline:scroll(root); animation-range:0 calc((var(--tall,9999px) - 68px)*.16); }
+}
+@keyframes roll { to { translate:var(--x,0) var(--y,0); scale:var(--k,1); rotate:var(--turn,0turn); } }
+@keyframes fade { to { opacity:0; visibility:hidden; } }
 
 .layout { display:grid; grid-template-columns:350px minmax(0,1fr); gap:clamp(20px,3vw,44px); padding:28px clamp(16px,4vw,56px); align-items:start; }
 h2 { font:400 26px/1.1 var(--poster); margin:0 0 4px; }
@@ -146,18 +155,18 @@ dialog::backdrop { background:#000b; }
 #tourArt .score { position:static; font-size:54px; } #tourArt .fake.sun { background:var(--yellow); color:var(--ink); }
 #tourNav { justify-content:space-between; margin-top:24px; } #dots { display:flex; gap:8px; } #dots i { width:11px; height:11px; border-radius:50%; background:var(--line); } #dots i.on { background:var(--red); }
 #tourText { min-height:108px; max-width:52ch; }
-.still *,.still *::before { transition:none !important; animation:none !important; } .still .beat:hover,.still .song:hover,.still button:hover:not(:disabled) { transform:none; } .still .beat:hover .play { transform:none; }
+.still *,.still *::before { transition:none !important; } .still *:not(.roll,header p),.still *::before { animation:none !important; } .still .beat:hover,.still .song:hover,.still button:hover:not(:disabled) { transform:none; } .still .beat:hover .play { transform:none; }
 /* The small hover bubble was asked for, so it stays; constant motion stops. */
-@media (prefers-reduced-motion:reduce) { :root:not(.moving) *,:root:not(.moving) *::before { animation:none !important; } }
+@media (prefers-reduced-motion:reduce) { :root:not(.moving) *:not(.roll,header p),:root:not(.moving) *::before { animation:none !important; } }
 </style>
 </head>
 <body>
 <header>
-  <div id="disc" aria-hidden="true"></div>
-  <button id="gear">Settings</button>
-  <h1>Beat Finder</h1>
+  <div id="disc" class="roll" aria-hidden="true"><i></i></div>
+  <button id="gear" class="roll">Settings</button>
+  <h1 class="roll">Beat Finder</h1>
   <div class="row">
-    <button id="go">Find beats</button>
+    <button id="go" class="roll">Find beats</button>
     <p id="tagline"></p>
   </div>
 </header>
@@ -297,6 +306,23 @@ function say(text, bad = false) { $("status").textContent = text; $("status").cl
 function update(s) { state = s; draw(); }
 function remember() { keep.set("beats", beats.slice(0, 130)); keep.set("feed", feed); }
 const spinning = () => document.body.classList.toggle("live", busy || !!hookSong || !!learning || !!(now && now.state === 1));
+
+// Where the name, the CD and the two buttons land once the cover has rolled up into a 68px bar
+function fitBar() {
+  const top = document.querySelector("header"), name = top.querySelector("h1"), go = $("go"), gear = $("gear"), disc = $("disc");
+  const wide = top.clientWidth, tall = top.offsetHeight, mid = tall - 34, small = wide < 600;
+  top.style.setProperty("--tall", tall + "px");
+  const put = (n, x, y, k, turn = 0) => { for (const [a, v] of [["--x", x + "px"], ["--y", y + "px"], ["--k", k], ["--turn", turn + "turn"]]) n.style.setProperty(a, v); };
+  put(gear, 0, mid - gear.offsetHeight / 2 - gear.offsetTop, 1);
+  const g = small ? .8 : .88, row = go.offsetParent, left = gear.offsetLeft - 10 - go.offsetWidth * g;
+  put(go, left + go.offsetWidth * g / 2 - row.offsetLeft - go.offsetLeft - go.offsetWidth / 2, mid - row.offsetTop - go.offsetTop - go.offsetHeight / 2, g);
+  const k = Math.min((small ? 28 : 40) / parseFloat(getComputedStyle(name).fontSize), (left - 12 - name.offsetLeft) / name.offsetWidth), end = name.offsetLeft + name.offsetWidth * k;
+  put(name, 0, mid - name.offsetHeight * k / 2 - name.offsetTop, k);
+  const mood = document.documentElement.classList, calm = mood.contains("still") || !mood.contains("moving") && matchMedia("(prefers-reduced-motion:reduce)").matches;
+  const room = left - end > 74, x = end + (room ? 37 : 0);
+  put(disc, x - disc.offsetLeft - disc.offsetWidth / 2, mid - disc.offsetTop - disc.offsetHeight / 2, room ? 46 / disc.offsetWidth : 0, calm ? 0 : -1);
+}
+{ const sizes = new ResizeObserver(fitBar); for (const n of [document.querySelector("header"), document.querySelector("h1"), $("go"), $("gear")]) sizes.observe(n); }
 
 // Playing the hook of one of your own songs
 const player = $("player");
@@ -826,6 +852,7 @@ function show() {
 async function run(path, body) {
   scanning = false; stopBeats(); busy = true; $("fresh").disabled = $("scan").disabled = true; tab = "beats"; draw(); show();
   say("Digging through YouTube. This takes about 10 seconds.");
+  if ($("tabs").getBoundingClientRect().top < 68) $("tabs").scrollIntoView({ behavior:"smooth", block:"start" });  // pressed from further down the page
   let error;
   try {
     let found = (await call(path, body)).beats;
@@ -966,7 +993,7 @@ const windowsLight = matchMedia("(prefers-color-scheme:light)");
 function applyLook() {
   document.documentElement.dataset.theme = look.theme === "windows" ? (windowsLight.matches ? "white" : "black") : look.theme;
   document.documentElement.classList.toggle("moving", look.motion === "all");
-  document.documentElement.classList.toggle("still", look.motion === "none");
+  document.documentElement.classList.toggle("still", look.motion === "none"); fitBar();
 }
 windowsLight.onchange = applyLook;
 applyLook();

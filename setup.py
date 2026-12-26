@@ -9,15 +9,15 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import threading
 import uuid
 import winreg
-import zipfile
 from pathlib import Path
 
 NAME = "Beat Finder"
 INSIDE = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
-PAYLOAD = INSIDE / "app.zip"
+PAYLOAD = INSIDE / "app.tar.xz"
 KEY = os.environ.get("BEATFINDER_KEY", r"Software\Microsoft\Windows\CurrentVersion\Uninstall\BeatFinder")
 OURS = ("_internal", "Licenses", "Beat Finder.exe")  # everything else in the folder belongs to the person
 HIDDEN = subprocess.CREATE_NO_WINDOW
@@ -99,17 +99,16 @@ def install(progress=lambda part: None):
     to = place()
     if running(to):
         raise RuntimeError("Beat Finder is open. Close it, then press Try again.")
-    with zipfile.ZipFile(PAYLOAD) as z:
-        files = z.infolist()
-        total, done = sum(f.file_size for f in files), 0
+    total, done = int((INSIDE / "size.txt").read_text()), 0
+    with tarfile.open(PAYLOAD, "r|xz") as files:
         to.mkdir(parents=True, exist_ok=True)
         if shutil.disk_usage(to).free < total * 1.3:
             raise RuntimeError("There isn't enough space. Free up about 1 GB and try again.")
         fresh = to / "new version"
         shutil.rmtree(fresh, ignore_errors=True)
         for f in files:  # unpack beside the old one, so a failure halfway leaves the old one working
-            z.extract(f, fresh)
-            done += f.file_size
+            files.extract(f, fresh, filter="data")
+            done += f.size
             progress(done / total)
     for name in OURS:
         old = to / name
@@ -118,8 +117,8 @@ def install(progress=lambda part: None):
         elif old.exists():
             old.unlink()
         (fresh / name).rename(old)
+    (fresh / "Uninstall.exe").replace(to / "Uninstall.exe")
     shutil.rmtree(fresh, ignore_errors=True)
-    shutil.copy2(INSIDE / "Uninstall.exe", to / "Uninstall.exe")
     exe = to / "Beat Finder.exe"
     shortcuts(exe)
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, KEY) as k:

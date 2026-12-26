@@ -1,4 +1,6 @@
-# Builds "Beat Finder.exe". Usage: build.ps1 <output folder>
-param([string]$out)
-$w=$PSScriptRoot; $py="$env:USERPROFILE\.beatfinder-env\Scripts\python.exe"
-& $py -m PyInstaller --noconfirm --log-level ERROR --onedir --windowed --name "Beat Finder" --icon "$w\icon.ico" --distpath "$out\dist" --workpath "$out\work" --specpath $out --add-data "$w\index.html;." --add-data "$w\icon.png;." --add-data "$w\underground.json;." --add-data "$w\scale.json;." --add-data "$w\version.json;." --add-binary "$((Get-Command ffmpeg).Source);." --collect-submodules winrt --exclude-module tkinter --exclude-module matplotlib --exclude-module PIL "$w\start.py"
+# Builds "Beat Finder.exe". Usage: build.ps1 <output folder> [ffmpeg.exe to pack]
+# lite\numba.py stands in for numba and LLVM (100 MB). Code is left unsqueezed here because the setup file squeezes it far better.
+param([string]$out, [string]$ffmpeg="$PSScriptRoot\song opener\bin\ffmpeg.exe")
+$w=$PSScriptRoot; $py="$env:USERPROFILE\.beatfinder-env\Scripts\python.exe"; $before=$env:PYINSTALLER_ZLIB_COMPRESSION_LEVEL; $env:PYINSTALLER_ZLIB_COMPRESSION_LEVEL="0"
+& $py -m PyInstaller --noconfirm --log-level ERROR --onedir --windowed --name "Beat Finder" --icon "$w\icon.ico" --distpath "$out\dist" --workpath "$out\work" --specpath $out --paths "$w\lite" --add-data "$w\index.html;." --add-data "$w\icon.png;." --add-data "$w\underground.json;." --add-data "$w\scale.json;." --add-data "$w\version.json;." --add-binary "$ffmpeg;." --collect-submodules winrt --exclude-module llvmlite --exclude-module sklearn --exclude-module tkinter --exclude-module matplotlib --exclude-module PIL "$w\start.py"
+$env:PYINSTALLER_ZLIB_COMPRESSION_LEVEL=$before
