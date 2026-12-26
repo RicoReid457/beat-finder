@@ -84,6 +84,7 @@ measuring = threading.Lock()  # one sound at a time: the measuring tools crash w
 warm = threading.Event()  # nothing may measure sound until the first-ever warm-up is done: two at once crash the app
 if not PACKED or (DATA / "cache" / "ready").exists():
     warm.set()
+links = {}  # YouTube links pasted since the app opened, waiting to be heard
 shown_beats = {}  # beats sent to the page, so a score can be tied to its artist and producer
 
 
@@ -140,7 +141,7 @@ def learned(ear):
 
 def view(s):
     keep = ("id", "name", "seconds", "bpm", "key", "hook_start", "hook_length", "hook_score")
-    return {k: s[k] for k in keep}
+    return {**{k: s[k] for k in keep}, "video": s.get("video")}
 
 
 def find_seeds(songs):
@@ -149,13 +150,13 @@ def find_seeds(songs):
     named = [s for s in library.values() if s.get("artists") and s["id"] in sounds and not search.is_mainstream(" ".join(s["artists"]))]
     near = {}
     for s in songs:
-        if s.get("artists"):
+        if s.get("artists") or s.get("video"):
             near.setdefault(s["path"], {})[s["id"]] = 1.0
         if s["id"] in sounds:
             alike = sorted(((ruler.compare(sounds[s["id"]], sounds[n["id"]])["all"], n["path"]) for n in named if n is not s), reverse=True)
             for score, path in alike[:3]:
                 near.setdefault(path, {})[s["id"]] = max(0.4, min(0.95, score / 75))
-    uploads = load("uploads.json", {})
+    uploads = {**load("uploads.json", {}), **{s["path"]: s["video"] for s in library.values() if s.get("video")}}
     missing = [p for p in near if p not in uploads]
     with ThreadPoolExecutor(6) as pool:
         for path, (found, err) in zip(missing, pool.map(
@@ -235,7 +236,7 @@ def more_like_playing(beat, limit=6):
 def old_beats():
     """Every beat already put in front of you, wherever it came up."""
     return (state["seen"] + state["followed"] + list(heard) + [b["id"] for b in state["liked"]]
-            + [n["id"] for n in state["nope"]] + state.get("blocked", []))
+            + [n["id"] for n in state["nope"]] + state.get("blocked", []) + [s["video"] for s in library.values() if s.get("video")])
 
 
 def old_keys():
@@ -382,7 +383,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(self.add(unquote(self.headers.get("X-Name", "song")), body))
             if path == "/api/heard":
                 return self.reply(self.heard(self.headers.get("X-Id", ""), self.headers.get("X-Seconds", "0"), body))
-            action = {"/api/pick": self.pick, "/api/find": self.find, "/api/like": self.like,
+            if path == "/api/tune":
+                return self.reply(self.tune(self.headers.get("X-Id", ""), self.headers.get("X-Start", "0"), body))
+            action = {"/api/link": self.link, "/api/pick": self.pick, "/api/find": self.find, "/api/like": self.like,
                       "/api/more": self.more, "/api/nope": self.nope, "/api/grow": self.grow, "/api/restore": self.restore, "/api/blocked": self.blocked,
                       "/api/forget": self.forget, "/api/update": self.update, "/api/newer": self.newer}.get(path)
             if not action:
@@ -413,6 +416,58 @@ class Handler(BaseHTTPRequestHandler):
             path.unlink(missing_ok=True)
             raise ValueError("I couldn't read that song. It may be too short or damaged.")
         song.update(name=Path(name).stem, artists=analyze.artists_from_title(name), id=song_id(path))
+        with lock:
+            library[song["id"]] = song
+            if song["id"] not in state["picked"]:
+                state["picked"].append(song["id"])
+            save("library.json", list(library.values()))
+            save("state.json", state)
+        return snapshot()
+
+    def link(self, q):
+        """A pasted YouTube link: look it up, so the page can play it and listen."""
+        video_id = str(q["id"])
+        if not re.fullmatch(r"[\w-]{11}", video_id):
+            raise ValueError("That isn't a YouTube link.")
+        found, err = search.attempt(search.yt_video, video_id)
+        if err:
+            gone = re.search(r"unavailable|private|removed|terminated|not exist|incomplete", err, flags=re.I)
+            age = re.search(r"confirm your age|inappropriate", err, flags=re.I)
+            raise RuntimeError("That video is gone or private. Try another link." if gone else "That one needs a YouTube sign-in, so I can't play it here. Try another upload of it."
+                               if age else "YouTube didn't answer. Check your internet and try again.")
+        if not found["seconds"] and not found["live"]:
+            raise ValueError("That video is gone or private. Try another link.")
+        if found["live"]:
+            raise ValueError("That one is live. Use the link of one song.")
+        if found["seconds"] < 30:
+            raise ValueError("That video is too short to listen to. Use one that's 30 seconds or more.")
+        if found["seconds"] > 900:
+            raise ValueError("That video is over 15 minutes. Use the link of one song, not a mix.")
+        if not found["embed"]:
+            raise ValueError("That one only plays on YouTube itself. Try another upload of it.")
+        links[video_id] = found
+        return found
+
+    def tune(self, video_id, start, body):
+        """Sound the page heard while a pasted link played. Measured, then forgotten: only the numbers and the link are kept."""
+        info = links.get(video_id)
+        if not info:
+            raise ValueError("Paste that link again.")
+        wave = np.frombuffer(body[:len(body) // 4 * 4], dtype="<f4")
+        if len(wave) < listen.SR * 20 or not np.isfinite(wave).all() or np.sqrt(np.mean(wave ** 2)) < 1e-4:
+            raise ValueError("I couldn't hear that one. Turn the volume up a little and try again.")
+        warm.wait()
+        try:
+            with measuring:
+                song, ear = analyze.measure(wave.copy()), listen.sound(wave.copy())
+        except Exception:
+            raise ValueError("I couldn't find a beat in that one.")
+        address = f"https://www.youtube.com/watch?v={video_id}"
+        song.update(name=info["title"], path=address, video=video_id, seconds=info["seconds"], id=song_id(address),
+                    hook_start=round(max(0.0, float(start)) + song["hook_start"], 1), artists=analyze.artists_of_video(info["title"], info["channel"]))
+        with ears:
+            sounds[song["id"]] = ear
+            save("sounds.json", sounds)
         with lock:
             library[song["id"]] = song
             if song["id"] not in state["picked"]:

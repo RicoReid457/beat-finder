@@ -125,9 +125,13 @@ def find_hook(chroma, mfcc, rms, bpm):
 
 
 def analyze(path):
-    librosa = sound_tools()
     path = Path(path)
-    y = decode(path)
+    return {"name": path.stem, "path": str(path), **measure(decode(path))}
+
+
+def measure(y):
+    """Everything worth knowing about a stretch of sound."""
+    librosa = sound_tools()
     onset = librosa.onset.onset_strength(y=y, sr=SR, hop_length=HOP)
     bpm = find_tempo(onset, librosa)
     stft = librosa.stft(y, hop_length=HOP * 2)
@@ -149,7 +153,7 @@ def analyze(path):
     melody = float(notes[freqs > 250].sum() / (spec[freqs > 250].sum() + 1e-9))
     hits = count_hits(onset) / (len(y) / SR)
     return {
-        "name": path.stem, "path": str(path), "seconds": round(len(y) / SR),
+        "seconds": round(len(y) / SR),
         "bpm": bpm, "key": find_key(chroma),
         "hook_start": round(start, 1), "hook_length": round(length, 1),
         # Repeats strongly + carried by melody = catchy.
@@ -201,6 +205,16 @@ def artists_from_title(title):
         return [k for _, k in sorted(found)]
     names = re.split(r"\s+x\s+|\s*\+\s*|\s*&\s*|,", head, flags=re.I)
     return [n for n in (re.sub(r"\s+", " ", n).strip(" -_\"'") for n in names) if 1 < len(n) < 30]
+
+def artists_of_video(title, channel):
+    """Who a pasted video is by or made for: a type beat's names, or else "Artist - Song", or an artist's own music channel."""
+    found = artists_from_title(title)
+    if found or re.search(r"\b(beat|prod|free|instrumental)\b", title.split(" - ")[0], flags=re.I):
+        return found
+    who = title.split(" - ")[0] if " - " in title else channel[:-8] if channel.endswith(" - Topic") else ""
+    names = re.split(r"\s+x\s+|\s*&\s*|,|\s+(?:feat|ft)\b\.?", who, flags=re.I)
+    return [n for n in (n.strip(" -_\"'") for n in names) if 1 < len(n) < 30][:4]
+
 
 def analyze_many(paths, workers=12):
     with ProcessPoolExecutor(workers) as pool:

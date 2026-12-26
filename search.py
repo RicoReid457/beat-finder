@@ -66,6 +66,25 @@ def yt_details(video_id):
     return _details[video_id]
 
 
+def yt_video(video_id):
+    """What the page needs to play one pasted video and listen to its best part."""
+    with yt_dlp.YoutubeDL({**QUIET, "ignore_no_formats_error": True}) as y:
+        d = y.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
+    seconds = int(d.get("duration") or 0)
+    return {"id": video_id, "title": (d.get("title") or "YouTube song")[:120], "channel": d.get("channel") or d.get("uploader") or "",
+            "seconds": seconds, "live": bool(d.get("is_live")) or d.get("live_status") == "is_upcoming",
+            "embed": d.get("playable_in_embed") is not False, "start": best_part(d.get("heatmap"), seconds)}
+
+
+def best_part(heat, seconds, clip=26):
+    """Where to start listening: the part people replay most, if YouTube knows it, or else a quarter in."""
+    last = max(0, seconds - clip - 3)
+    spots = [s for s in range(int(seconds * 0.06), last + 1, 2)]  # the first moments always look popular
+    if not heat or not spots:
+        return min(int(seconds * 0.25), last)
+    return max(spots, key=lambda s: sum(h["value"] * max(0, min(h["end_time"], s + clip) - max(h["start_time"], s)) for h in heat))
+
+
 def attempt(fn, *args):
     try:
         return fn(*args), None

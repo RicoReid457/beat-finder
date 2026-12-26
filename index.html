@@ -56,6 +56,9 @@ aside section + section { margin-top:32px; }
 .left { color:var(--glow); font-size:14px; font-variant-numeric:tabular-nums; }
 #drop { border:2px dashed var(--line); border-radius:16px; padding:16px; margin-top:14px; display:flex; align-items:center; gap:14px; transition:transform .28s var(--spring); }
 #drop.over { border-color:var(--yellow); transform:scale(1.04); }
+#linkRow { display:flex; gap:8px; margin-top:12px; } #linkRow input { margin:0; flex:1; min-width:0; } #linkRow button { flex:none; }
+#tube { background:var(--panel); border-radius:16px; overflow:hidden; margin-top:12px; box-shadow:inset 0 0 0 3px var(--yellow); padding:3px; }
+#tube .screen { border-radius:13px 13px 0 0; overflow:hidden; } #tube .under { display:flex; gap:12px; align-items:center; padding:12px; } #tube .under > div { flex:1; min-width:0; }
 summary { cursor:pointer; font-weight:600; padding:12px 0; }
 #library { max-height:340px; overflow:auto; padding:0 10px; }
 input[type=text] { width:100%; margin-top:10px; padding:11px 14px; min-height:46px; border-radius:12px; border:2px solid var(--line); background:var(--panel); }
@@ -161,8 +164,16 @@ dialog::backdrop { background:#000b; }
     <div id="picked"></div>
     <div id="drop">
       <button id="choose">Add songs</button>
-      <p class="dim">or drop song files here</p>
+      <p class="dim">or drop songs or links here</p>
       <input id="files" type="file" multiple hidden accept="audio/*,.mp3,.m4a,.wav,.flac,.ogg,.opus,.aac,.wma,.mp4">
+    </div>
+    <form id="linkRow">
+      <input id="linkBox" type="text" placeholder="Or paste a YouTube link" aria-label="Paste a YouTube link" autocomplete="off" spellcheck="false">
+      <button id="linkAdd">Add link</button>
+    </form>
+    <div id="tube" hidden>
+      <div class="screen" id="tubeScreen"></div>
+      <div class="under"><div><p class="name" id="tubeName"></p><span class="left" id="tubeLeft"></span><div class="bar"><i id="tubeBar"></i></div></div><button id="tubeStop">Stop</button></div>
     </div>
     <details id="more">
       <summary>Pick from songs on this PC</summary>
@@ -279,7 +290,7 @@ async function call(path, body, headers = {}) {
 function say(text, bad = false) { $("status").textContent = text; $("status").className = bad ? "bad" : ""; }
 function update(s) { state = s; draw(); }
 function remember() { keep.set("beats", beats.slice(0, 130)); keep.set("feed", feed); }
-const spinning = () => document.body.classList.toggle("live", busy || !!hookSong || !!(now && now.state === 1));
+const spinning = () => document.body.classList.toggle("live", busy || !!hookSong || !!learning || !!(now && now.state === 1));
 
 // Playing the hook of one of your own songs
 const player = $("player");
@@ -288,26 +299,28 @@ function playHook(s) {
   if (scanning) { scanning = false; show(); }
   stopBeats();
   hookSong = s.id;
+  if (s.video) { openTube(s.video, s.name, Math.floor(s.hook_start)); draw(); return; }
   player.volume = volume / 100;
   player.src = "/audio?id=" + s.id + "#t=" + s.hook_start;
   player.play().catch(e => { if (e.name === "AbortError") return; stopHook(); say("I couldn't play that song. The file may have moved.", true); });
   draw();
 }
-function stopHook() { player.pause(); hookSong = null; draw(); }
+function stopHook() { player.pause(); if (hookSong && tune) closeTube(); hookSong = null; draw(); }
 const clock = secs => Math.floor(secs / 60) + ":" + String(Math.floor(secs % 60)).padStart(2, "0");
 function progress(s) {
   // Before the player has jumped to the hook its clock reads 0, so never go below the start.
-  const done = Math.min(s.hook_length, Math.max(0, player.currentTime - s.hook_start));
+  const done = Math.min(s.hook_length, Math.max(0, (tune ? tune.time : player.currentTime) - s.hook_start));
   return { left: clock(Math.ceil(s.hook_length - done)) + " left", width: 100 * done / s.hook_length + "%" };
 }
-player.ontimeupdate = () => {
+player.ontimeupdate = hookMoved;
+function hookMoved() {
   const s = state.library.find(x => x.id === hookSong);
   if (!s) return;
-  if (player.currentTime >= s.hook_start + s.hook_length) { stopHook(); return; }
+  if ((tune ? tune.time : player.currentTime) >= s.hook_start + s.hook_length) { stopHook(); return; }
   const at = progress(s);
   document.querySelectorAll(".left").forEach(n => n.textContent = at.left);
   document.querySelectorAll(".bar i").forEach(n => n.style.width = at.width);
-};
+}
 player.onended = stopHook;
 
 function songRow(s, picked) {
@@ -338,7 +351,7 @@ function draw() {
   $("biggest").replaceChildren(...(state.scene?.biggest || []).map(chip));
   $("scene").replaceChildren(...[...Object.entries(state.scene?.crews || {}), ...Object.entries(state.scene?.groups || {})].flatMap(([g, names]) => [el("h3", { textContent:g }), el("div", { className:"row chips" }, ...names.map(chip))]));
   $("known").replaceChildren(...state.known.map(a => el("option", { value:a })));
-  $("go").disabled = busy || !state.picked.length;
+  $("go").disabled = busy || !!learning || !state.picked.length; $("linkAdd").disabled = !!learning;
   const n = state.picked.length;
   $("tagline").textContent = !n ? "Add some songs below to get started." : "New beats that hit like your beats.";
   spinning();
@@ -351,7 +364,7 @@ let now = null;  // the beat playing: { b, card, frame, time, length, moved, sta
 let volume = keep.get("volume", 80), auto = keep.get("auto", true), seeking = false;
 function tellPlayer(func, ...args) { now?.frame.contentWindow?.postMessage(JSON.stringify({ event:"command", func, args }), YT); }
 function stopBeats() {
-  now = null; clip = [];
+  now = null; clip = []; closeTube();
   document.querySelectorAll(".beat.playing").forEach(c => { c.classList.remove("playing"); c.querySelector(".screen").replaceChildren(...cover(c.beat, c)); });
   dock();
 }
@@ -382,6 +395,30 @@ addEventListener("message", e => {
   if (info.currentTime !== undefined && info.currentTime !== now.time) { now.time = info.currentTime; now.moved = Date.now(); }
   dock();
   if (now.state === 0 && before !== 0 && !scanning && auto) playNext();
+});
+// One of your own songs that came from a YouTube link, playing beside your songs
+let tune = null, learning = null;  // tune: the small player. learning: the link being listened to
+function openTube(id, title, start) {
+  closeTube();
+  const frame = el("iframe", { allow:"autoplay; encrypted-media", referrerPolicy:"strict-origin-when-cross-origin", title,
+    src:`${YT}/embed/${id}?autoplay=1&enablejsapi=1&start=${start}&origin=${encodeURIComponent(location.origin)}` });
+  tune = { frame, time:start, moved:0, state:-1, error:0, clip:[], size:0, from:null };
+  frame.onload = () => frame.contentWindow?.postMessage(JSON.stringify({ event:"listening", id:1, channel:"widget" }), YT);
+  $("tubeName").textContent = title; $("tubeLeft").textContent = "Starting"; $("tubeBar").style.width = 0;
+  $("tubeScreen").replaceChildren(frame); $("tube").hidden = false; $("tube").scrollIntoView({ behavior:"smooth", block:"nearest" });
+  return tune;
+}
+function closeTube() { if (!tune) return; tune = null; $("tubeScreen").replaceChildren(); $("tube").hidden = true; }
+$("tubeStop").onclick = () => { if (learning) closeTube(); else stopHook(); };
+addEventListener("message", e => {
+  if (!tune || e.origin !== YT || e.source !== tune.frame.contentWindow) return;
+  let m; try { m = JSON.parse(e.data); } catch { return; }
+  if (m.event === "onReady" || m.event === "initialDelivery") tune.frame.contentWindow.postMessage(JSON.stringify({ event:"command", func:"setVolume", args:[learning ? Math.max(15, volume) : volume] }), YT);
+  if (m.event === "onError") { tune.error = m.info || 5; if (hookSong) { stopHook(); say("YouTube won't play that one right now.", true); } return; }
+  if (!m.info || typeof m.info !== "object") return;
+  if (m.info.playerState !== undefined) tune.state = m.info.playerState;
+  if (m.info.currentTime !== undefined && m.info.currentTime !== tune.time) { tune.time = m.info.currentTime; tune.moved = Date.now(); }
+  if (hookSong) { if (tune.state === 0) stopHook(); else hookMoved(); }
 });
 // Some uploads only play on YouTube itself. The player says so without playing, so check before showing any.
 const BLOCKED = [2, 100, 101, 150];
@@ -469,13 +506,13 @@ addEventListener("keydown", e => {
 // Ears: hears this tab while a beat plays, with your permission
 const RATE = 22050, NEED = 12 * RATE;
 let ears = null, clip = [], clipSize = 0, scanning = false;
-async function openEars() {
+async function openEars(press = "Listen and rank") {
   if (ears) return;
   let stream;
   try {
     stream = await navigator.mediaDevices.getDisplayMedia({ video:true, preferCurrentTab:true, selfBrowserSurface:"include",
       audio:{ echoCancellation:false, noiseSuppression:false, autoGainControl:false, suppressLocalAudioPlayback:false } });
-  } catch { throw new Error("Listening needs your OK. Press Listen and rank again, then choose Allow."); }
+  } catch { throw new Error(`Listening needs your OK. Press ${press} again, then choose Allow.`); }
   if (!stream.getAudioTracks().length) {
     stream.getTracks().forEach(t => t.stop());
     throw new Error("I got no sound. Press it again, keep tab audio switched on, then choose Allow.");
@@ -497,10 +534,16 @@ async function openEars() {
 function closeEars() {
   if (!ears) return;
   ears.stream.getTracks().forEach(t => t.stop());
-  ears.ctx.close(); ears = null; clip = [];
+  ears.ctx.close(); ears = null; clip = []; if (learning) closeTube();
   if (scanning) { stopPressed = true; scanning = false; }  // sharing was switched off, so rank what was heard
 }
 function hear(samples) {
+  if (learning && tune) {  // a pasted link: only while it really plays, so ads and loading are left out
+    if (tune.state !== 1 || Date.now() - tune.moved > 1200 || tune.size >= learning.need) return;
+    tune.from ??= tune.time;
+    tune.clip.push(samples); tune.size += samples.length;
+    return;
+  }
   // Only while the beat itself is moving, past its intro, and not yet measured.
   if (!now || now.sent || now.b.match || now.state !== 1 || Date.now() - now.moved > 1200 || now.time < now.b.seconds * 0.12) return;
   if (!clip.length) clipSize = 0;
@@ -783,11 +826,65 @@ async function add(files) {
   }
   bad.length ? say(bad.join(" "), true) : say("Songs added. Press Find beats when you're ready.");
 }
+// Adding a YouTube link: play it here, listen, and keep only the measurements
+const LINK = /(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:[^\s#]*?&)?v=|shorts\/|embed\/|live\/|v\/)|youtu\.be\/)([\w-]{11})/gi;
+async function addLinks(text) {
+  if (learning || busy) { say("One moment, I'm still busy with the last one.", true); return; }
+  const ids = [...new Set([...text.matchAll(LINK)].map(m => m[1]))].slice(0, 6);
+  $("linkBox").value = text;
+  if (!ids.length) { say(/[?&]list=/.test(text) ? "That's a playlist. Open one song in it and copy that link." : "That isn't a YouTube link. On YouTube press Share, then Copy, and paste it here.", true); return; }
+  const have = ids.map(i => state.library.find(s => s.video === i)).filter(Boolean), todo = ids.filter(i => !have.some(s => s.video === i));
+  const bad = [], failed = []; let added = 0;
+  try {
+    if (todo.length) await openEars("Add link");
+    if (scanning) { scanning = false; show(); }
+    stopHook(); stopBeats();
+    for (const s of have) if (!state.picked.includes(s.id)) update(await call("/api/pick", { id:s.id, on:true }));
+  } catch (e) { say(e.message, true); return; }
+  for (const [i, id] of todo.entries()) {
+    const count = todo.length > 1 ? ` (${i + 1} of ${todo.length})` : "";
+    learning = { need:Infinity }; draw();
+    let name = "";
+    try {
+      say("Looking up that link" + count);
+      const v = await call("/api/link", { id }); name = v.title;
+      const secs = Math.min(26, v.seconds - 6);
+      learning.need = secs * RATE; setFollow(false);
+      say(`Listening to ${v.title}${count}. It plays out loud for about ${secs} seconds.`);
+      const mine = openTube(id, v.title, v.start); let still = 0, paused = 0;
+      while (tune === mine && !mine.error && mine.size < learning.need && still < (mine.size ? 8000 : 30000)) {
+        const before = mine.size;
+        await pause(200);
+        if (mine.size === before && mine.state !== 2) still += 200; else if (mine.size > before) still = 0;
+        paused = mine.state === 2 ? paused + 200 : 0;
+        if (paused === 1600) mine.frame.contentWindow?.postMessage(JSON.stringify({ event:"command", func:"playVideo", args:[] }), YT);  // another player can pause it by accident
+        if (mine.state === 0 && mine.size >= 20 * RATE) break;  // it ended a little early, and that is enough
+        $("tubeLeft").textContent = paused > 3000 ? "Paused. Press play on the video to go on." : mine.size ? `Listening, ${clock(Math.ceil(secs - mine.size / RATE))} left` : "Starting"; $("tubeBar").style.width = 100 * mine.size / learning.need + "%";
+      }
+      if (tune !== mine) { say(added ? "Stopped. The songs before this one were added." : "Stopped, so nothing was added."); learning = null; setFollow(wanted); draw(); return; }
+      if (mine.error) throw new Error(BLOCKED.includes(mine.error) ? "It only plays on YouTube itself. Try another upload of it." : "YouTube wouldn't play it. Try again in a minute.");
+      if (mine.size < 20 * RATE) throw new Error("I couldn't hear it. Try again and keep tab audio switched on.");
+      closeTube(); say(`Finding the hook of ${v.title}${count}`);
+      update(await call("/api/tune", new Blob(mine.clip), { "X-Id":id, "X-Start":String(mine.from) })); added++;
+    } catch (e) { bad.push(name ? `${name}: ${e.message}` : e.message); failed.push("https://youtu.be/" + id); closeTube(); }
+  }
+  learning = null; setFollow(wanted); draw();
+  if (bad.length) { $("linkBox").value = failed.join(" "); say((added ? `Added ${added}. ` : "") + bad.join(" "), true); return; }
+  $("linkBox").value = "";
+  say(added ? (added > 1 ? "Songs added." : "Song added.") + " Press Find beats when you're ready." : "You already have that one, so it's in your list. Press Find beats when you're ready.");
+}
+$("linkRow").onsubmit = e => { e.preventDefault(); addLinks($("linkBox").value.trim()); };
+addEventListener("paste", e => {  // pasting anywhere in the app works too
+  const text = e.clipboardData.getData("text");
+  if (e.target.closest?.("input") || document.querySelector("dialog[open]") || text.search(LINK) < 0) return;
+  e.preventDefault(); $("linkBox").value = text; $("linkBox").focus(); say("Press Enter to add that link.");
+});
 $("choose").onclick = () => $("files").click();
 $("files").onchange = e => { add([...e.target.files]); e.target.value = ""; };
 addEventListener("dragover", e => { e.preventDefault(); $("drop").classList.add("over"); });
 addEventListener("dragleave", e => { if (!e.relatedTarget) $("drop").classList.remove("over"); });
-addEventListener("drop", e => { e.preventDefault(); $("drop").classList.remove("over"); if (e.dataTransfer.files.length) add([...e.dataTransfer.files]); });
+addEventListener("drop", e => { e.preventDefault(); $("drop").classList.remove("over"); const text = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text");
+  if (e.dataTransfer.files.length) add([...e.dataTransfer.files]); else if (text) addLinks(text); });
 
 // Settings
 const look = { theme:keep.get("theme", "black"), motion:keep.get("motion", "bubbles"), hide:keep.get("hide", 48), scene:keep.get("scene", true) };
@@ -874,7 +971,7 @@ async function checkNews() {  // only when nothing is going on, so it never inte
 
 // The tutorial, shown by itself only the first time
 const TOUR = [
-  ["Start with a beat you love", "Drop in a song from your PC, or press Add songs. One is enough, and you can add as many as you like. I find the hook for you.", () => el("div", { className:"drop" }, icon("add"), "Drop your song here")],
+  ["Start with a beat you love", "Paste a YouTube link, or add a song from your PC. For a link, choose Allow and I listen while it plays for about 26 seconds. One is enough, and I find the hook for you.", () => el("div", { className:"drop" }, icon("add"), "Drop a song or a link")],
   ["Then press Find beats", "I search YouTube for beats in the same lane and mix in underground artists. Want one crew or artist only? Tap their name first.", () => el("div", { className:"fake" }, "Find beats")],
   ["Let me listen and rank", "Press Listen and rank. A box pops up: keep tab audio switched on and choose Allow. I hear each beat play, score it, and keep hunting for better ones. Only the scores are kept, never the sound.", () => el("div", { className:"score", textContent:"87%" })],
   ["Teach me your taste", "Save the ones you like and press Not it on the ones you don't. Every tap makes the next search better. Copy link grabs a beat to send to someone.", () => el("div", { className:"row", style:"flex-wrap:nowrap;gap:12px" }, el("div", { className:"fake sun" }, icon("heart"), "Save"), el("div", { className:"fake" }, "Not it"))],
