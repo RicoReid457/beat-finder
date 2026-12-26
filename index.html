@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beat Finder</title>
+<link rel="icon" type="image/png" href="/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;500;600;700&display=swap">
+<style>
+:root { color-scheme:dark; --press:#363036; --glow:#ffd60a; --warn:#ff9b93; --shade:#000a; --dock:#f6f1e8; --dock-ink:#120c0c; --dock-lift:#e3dcd0; --dock-press:#d3cabb; --bg:#100e10; --panel:#1b181b; --lift:#272327; --line:#3a353a; --text:#f6f1e8; --dim:#b8afb0; --red:#ff2e2e; --yellow:#ffd60a; --ink:#120c0c;
+  --spring:cubic-bezier(.34,1.7,.5,1); --poster:Anton,Impact,"Arial Narrow Bold",sans-serif; }
+:root[data-theme=white] { color-scheme:light; --bg:#ffffff; --panel:#f3f2f3; --lift:#e2e0e2; --press:#d2cfd2; --line:#c9c5c9; --text:#151113; --dim:#5b5458; --glow:#c4161c; --warn:#b3141a; --shade:#0003; --dock:#151113; --dock-ink:#f8f6f4; --dock-lift:#353034; --dock-press:#4a4448; }
+* { box-sizing:border-box; min-width:0; }
+[hidden] { display:none !important; }
+body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 Archivo,"Segoe UI",system-ui,sans-serif; overflow-x:clip; padding-bottom:120px; }
+button,input { font:inherit; color:inherit; }
+button { cursor:pointer; border:0; background:var(--lift); border-radius:12px; padding:10px 16px; min-height:44px; font-weight:600; transition:transform .28s var(--spring),background .15s; }
+button:hover:not(:disabled) { transform:scale(1.07); }
+button:hover { background:var(--press); }
+button:active:not(:disabled) { transform:scale(.95); }
+button:disabled { opacity:.45; cursor:default; }
+:focus-visible { outline:3px solid var(--yellow); outline-offset:2px; }
+svg { width:1.15em; height:1.15em; fill:currentColor; display:block; }
+p { margin:0; } a { color:var(--text); }
+.dim { color:var(--dim); font-size:14px; }
+.row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.main,.main:hover { background:var(--yellow); color:var(--ink); }
+
+/* The cover */
+header { position:relative; overflow:hidden; background:var(--red); color:var(--ink); padding:clamp(22px,3vw,40px) clamp(16px,4vw,56px); min-height:clamp(230px,24vw,320px); display:flex; flex-direction:column; justify-content:space-between; gap:18px; }
+h1 { font:400 clamp(58px,11.5vw,168px)/.95 var(--poster); margin:0; letter-spacing:-.01em; position:relative; }
+header .row { position:relative; gap:16px; }
+header p { font-weight:600; max-width:44ch; }
+#go,#go:hover { background:var(--ink); color:#f6f1e8; font-size:18px; padding:14px 26px; border-radius:16px; }
+#disc { position:absolute; right:clamp(-70px,2vw,60px); top:50%; width:clamp(230px,31vw,430px); aspect-ratio:1; margin-top:calc(clamp(230px,31vw,430px)/-2); border-radius:50%;
+  background:radial-gradient(circle,var(--red) 0 7%,#dcd8d8 7.3% 9%,#8d888b 9.3% 16%,transparent 16.3%),radial-gradient(circle,transparent 0 66%,#0002 66.3% 67%,transparent 67.3%),conic-gradient(#f4f2f2,#b9b4b8 12%,#ffe9b0 18%,#ffb3a8 23%,#c9c4c8 30%,#fbfafa 42%,#aaa5a9 52%,#bfe0ff 60%,#ffd0e4 65%,#c2bdc1 72%,#f8f6f6 84%,#a7a2a6 93%,#f4f2f2);
+  animation:spin 3.4s linear infinite paused; }
+.live #disc { animation-play-state:running; }
+@keyframes spin { to { transform:rotate(1turn); } }
+
+.layout { display:grid; grid-template-columns:350px minmax(0,1fr); gap:clamp(20px,3vw,44px); padding:28px clamp(16px,4vw,56px); align-items:start; }
+h2 { font:400 26px/1.1 var(--poster); margin:0 0 4px; }
+aside section + section { margin-top:32px; }
+
+/* Your songs */
+.song { display:flex; align-items:center; gap:12px; padding:8px; margin:0 -8px; border-radius:14px; transition:transform .28s var(--spring),background .15s; }
+.song:hover { background:var(--panel); transform:scale(1.025); }
+.about { flex:1; }
+.name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+.icon { width:44px; height:44px; padding:0; flex:none; display:grid; place-items:center; border-radius:50%; }
+.icon.on,.icon.on:hover { background:var(--yellow); color:var(--ink); }
+.bar { height:5px; border-radius:3px; background:var(--line); margin-top:6px; overflow:hidden; }
+.bar i { display:block; height:100%; width:0; background:var(--yellow); }
+.left { color:var(--glow); font-size:14px; font-variant-numeric:tabular-nums; }
+#drop { border:2px dashed var(--line); border-radius:16px; padding:16px; margin-top:14px; display:flex; align-items:center; gap:14px; transition:transform .28s var(--spring); }
+#drop.over { border-color:var(--yellow); transform:scale(1.04); }
+summary { cursor:pointer; font-weight:600; padding:12px 0; }
+#library { max-height:340px; overflow:auto; padding:0 10px; }
+input[type=text] { width:100%; margin-top:10px; padding:11px 14px; min-height:46px; border-radius:12px; border:2px solid var(--line); background:var(--panel); }
+.chips { margin-top:12px; } .chips button { padding:7px 13px; font-size:14.5px; border-radius:99px; }
+.chips button[aria-pressed=true] { background:var(--yellow); color:var(--ink); }
+#crews button { font:400 18px/1 var(--poster); padding:12px 16px; border-radius:12px; background:var(--red); color:#fff; } #crews button[aria-pressed=true] { background:var(--yellow); color:var(--ink); }
+#scene h3 { font-size:15px; margin:16px 0 0; } #scene .chips { margin-top:8px; padding-inline:4px; }
+#styles { margin-top:14px; } #styles:empty { display:none; }
+
+/* Results */
+#tabs { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:18px; }
+#tabs [data-tab] { font:400 21px/1 var(--poster); background:none; color:var(--dim); padding:10px 6px; border-radius:8px; margin-right:10px; }
+#tabs [data-tab][aria-pressed=true] { color:var(--text); box-shadow:inset 0 -5px var(--red); border-radius:0; }
+#tools { margin-left:auto; }
+#ask { display:flex; gap:18px; align-items:center; justify-content:space-between; background:var(--panel); border-radius:16px; padding:14px 18px; margin-bottom:16px; }
+#ask.on { box-shadow:inset 0 0 0 2px var(--yellow); } #ask button { flex:none; }
+#status { min-height:24px; margin-bottom:14px; font-weight:500; } #status.bad { color:var(--warn); }
+#grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr)); gap:22px; }
+#grid h2 { grid-column:1/-1; margin-top:8px; }
+.beat { background:var(--panel); border-radius:18px; overflow:hidden; display:flex; flex-direction:column; transition:transform .35s var(--spring),box-shadow .2s; }
+.beat:hover { transform:translateY(-7px) scale(1.035); box-shadow:0 18px 34px var(--shade); z-index:2; }
+.beat.playing { box-shadow:0 0 0 4px var(--yellow); } .beat.playing:hover { transform:none; }
+.screen { position:relative; aspect-ratio:16/9; background:#000; }
+.screen img,.screen iframe { width:100%; height:100%; border:0; object-fit:cover; display:block; }
+.screen .play { position:absolute; inset:0; margin:auto; width:64px; height:64px; border-radius:50%; padding:0; display:grid; place-items:center; font-size:24px; background:var(--red); color:#fff; }
+.beat:hover .play { transform:scale(1.15); }
+.score { position:absolute; left:12px; bottom:-16px; font:400 34px/1 var(--poster); background:var(--yellow); color:var(--ink); padding:7px 11px 6px; border-radius:10px; transform:rotate(-3deg); pointer-events:none; }
+.playing .score { display:none; }
+.info { padding:16px; display:flex; flex-direction:column; gap:9px; flex:1; }
+.scored:not(.playing) .info { padding-top:26px; }
+.title { font-weight:700; line-height:1.3; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+.eq { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-top:4px; }
+.eq div { font-size:13px; color:var(--dim); text-align:center; }
+.eq span { display:flex; align-items:end; height:40px; background:var(--lift); border-radius:6px; overflow:hidden; margin-bottom:4px; }
+.eq i { flex:1; background:var(--red); } .eq .top i { background:var(--yellow); }
+.info .row { margin-top:auto; } .info .row + .row { margin-top:0; justify-content:space-between; }
+.info button { padding:8px 13px; font-size:14.5px; display:flex; gap:7px; align-items:center; }
+.liked { color:var(--glow); }
+.ghost { aspect-ratio:1/1.1; background:var(--panel); border-radius:18px; animation:breathe 1.3s ease-in-out infinite alternate; }
+@keyframes breathe { to { opacity:.45; } }
+
+/* Player bar */
+#dock { position:fixed; z-index:10; left:50%; bottom:16px; width:min(1080px,calc(100% - 24px)); transform:translateX(-50%); background:var(--dock); color:var(--dock-ink); border-radius:20px; padding:12px 16px; display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:6px 16px; align-items:center; box-shadow:0 14px 40px #000c; }
+#dock button { background:var(--dock-lift); } #dock button:hover:not(:disabled) { background:var(--dock-press); }
+#dock #pause { background:var(--red); color:#fff; font-size:20px; }
+#dockTitle { font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#time { font-size:14px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+input[type=range] { accent-color:var(--red); width:100%; height:24px; margin:0; cursor:pointer; }
+#dock .row { flex-wrap:nowrap; } #volume { width:84px; }
+#dock #auto[aria-pressed=true] { background:var(--yellow); color:var(--ink); }
+#toast { position:fixed; z-index:11; left:50%; bottom:124px; transform:translateX(-50%); background:var(--yellow); color:var(--ink); border-radius:14px; padding:8px 8px 8px 18px; display:flex; gap:14px; align-items:center; font-weight:600; }
+#toast button,#toast button:hover { background:var(--ink); color:#f6f1e8; }
+kbd { font:600 13px Archivo,sans-serif; background:var(--lift); border-radius:6px; padding:2px 8px; }
+#keys { margin-top:8px; display:grid; grid-template-columns:auto 1fr; gap:8px 12px; align-items:center; justify-items:start; }
+
+@media (max-width:920px) {
+  .layout { grid-template-columns:minmax(0,1fr); } main { order:-1; }
+  #tools { margin-left:0; }
+  #dock { grid-template-columns:auto minmax(0,1fr); } #dock > .row:last-child { grid-column:1/-1; justify-content:space-between; }
+  #volumeBox { display:none; } body { padding-bottom:190px; } #toast { bottom:180px; width:max-content; max-width:calc(100% - 24px); }
+}
+@media (max-width:560px) { #ask { flex-direction:column; align-items:stretch; } #disc { opacity:.55; } #dock button { padding:8px 11px; font-size:14.5px; } }
+#news .tag { display:inline-block; background:var(--red); color:var(--ink); font-weight:700; border-radius:10px; padding:5px 12px; margin-bottom:12px; }
+#newsNotes { margin:0 0 14px; padding-left:22px; display:grid; gap:7px; }
+/* Settings and the first-time tour */
+#gear { position:absolute; z-index:2; right:clamp(16px,4vw,56px); top:clamp(16px,2.4vw,32px); background:var(--ink); color:#f6f1e8; display:flex; gap:9px; align-items:center; }
+#gear:hover { background:#3a2c2c; }
+dialog { background:var(--bg); color:var(--text); border:0; border-radius:24px; padding:0; width:min(620px,calc(100% - 28px)); max-height:calc(100% - 28px); box-shadow:0 30px 80px #000b,0 0 0 2px var(--line); }
+dialog::backdrop { background:#000b; }
+.sheet { padding:clamp(20px,4vw,34px); } .sheet h2 { font-size:34px; margin-bottom:14px; }
+.set { display:flex; flex-wrap:wrap; gap:10px 20px; align-items:center; justify-content:space-between; padding:14px 0; border-top:2px solid var(--line); }
+.set > div:first-child { flex:1 1 180px; } .set .row { flex:none; gap:6px; }
+.set button[aria-pressed=true] { background:var(--yellow); color:var(--ink); }
+.set button.sure,.set button.sure:hover { background:var(--red); color:#fff; }
+#settings[open] { display:flex; flex-direction:column; overflow:hidden; } #settings .sheet { display:flex; flex-direction:column; min-height:0; } #sets { overflow-y:auto; min-height:0; scrollbar-width:thin; scrollbar-color:var(--line) transparent; padding-right:12px; }
+#tour { overflow:hidden; } #tourArt { background:var(--red); color:var(--ink); height:230px; display:grid; place-items:center; overflow:hidden; }
+#tourArt > * { transform:scale(1.25); pointer-events:none; }
+#tourArt .drop { border:3px dashed var(--ink); border-radius:18px; padding:22px 30px; font-weight:700; display:flex; gap:14px; align-items:center; }
+#tourArt .fake { background:var(--ink); color:#f6f1e8; border-radius:14px; padding:13px 22px; font-weight:700; font-size:18px; display:flex; gap:8px; align-items:center; }
+#tourArt .score { position:static; font-size:54px; } #tourArt .fake.sun { background:var(--yellow); color:var(--ink); }
+#tourNav { justify-content:space-between; margin-top:24px; } #dots { display:flex; gap:8px; } #dots i { width:11px; height:11px; border-radius:50%; background:var(--line); } #dots i.on { background:var(--red); }
+#tourText { min-height:108px; max-width:52ch; }
+.still *,.still *::before { transition:none !important; animation:none !important; } .still .beat:hover,.still .song:hover,.still button:hover:not(:disabled) { transform:none; } .still .beat:hover .play { transform:none; }
+/* The small hover bubble was asked for, so it stays; constant motion stops. */
+@media (prefers-reduced-motion:reduce) { :root:not(.moving) *,:root:not(.moving) *::before { animation:none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <div id="disc" aria-hidden="true"></div>
+  <button id="gear">Settings</button>
+  <h1>Beat Finder</h1>
+  <div class="row">
+    <button id="go">Find beats</button>
+    <p id="tagline"></p>
+  </div>
+</header>
+<div class="layout">
+<aside>
+  <section>
+    <h2>Your songs</h2>
+    <p class="dim">Press play to jump to the hook.</p>
+    <div id="picked"></div>
+    <div id="drop">
+      <button id="choose">Add songs</button>
+      <p class="dim">or drop song files here</p>
+      <input id="files" type="file" multiple hidden accept="audio/*,.mp3,.m4a,.wav,.flac,.ogg,.opus,.aac,.wma,.mp4">
+    </div>
+    <details id="more">
+      <summary>Pick from songs on this PC</summary>
+      <input id="filter" type="text" placeholder="Search your songs" aria-label="Search your songs" style="margin:0 0 10px">
+      <div id="library"></div>
+    </details>
+  </section>
+  <section>
+    <h2>The underground</h2>
+    <p class="dim">These are mixed into every search. Tap a crew or an artist to get only them, up to six.</p>
+    <div id="crews" class="row chips"></div>
+    <div id="biggest" class="row chips"></div>
+    <details>
+      <summary>All underground artists</summary>
+      <div id="scene"></div>
+    </details>
+    <div id="styles" class="row"></div>
+    <input id="styleBox" type="text" list="known" placeholder="Or type any artist, press Enter" aria-label="Add an artist">
+    <datalist id="known"></datalist>
+  </section>
+  <section>
+    <h2>Shortcuts</h2>
+    <div id="keys" class="dim">
+      <kbd>Space</kbd><span>Pause or play</span><kbd>N</kbd><span>Next beat</span>
+      <kbd>S</kbd><span>Save this beat</span><kbd>X</kbd><span>Not it</span>
+    </div>
+  </section>
+</aside>
+<main>
+  <div id="tabs">
+    <button data-tab="beats" aria-pressed="true">Beats</button>
+    <button data-tab="liked" aria-pressed="false">Saved</button>
+    <button data-tab="feed" aria-pressed="false">Following</button>
+    <div id="tools" class="row">
+      <button id="scan" class="main" hidden>Listen and rank</button>
+      <button id="fresh" hidden>Show me different ones</button>
+    </div>
+  </div>
+  <div id="ask">
+    <div><strong id="askText">Want more beats like every beat you play?</strong>
+      <p class="dim">Play beats anywhere on this PC, like YouTube. I only read the title of what's playing, never your screen or sound.</p></div>
+    <button id="follow">Turn on</button>
+  </div>
+  <div id="status" role="status"></div>
+  <div id="grid"></div>
+</main>
+</div>
+<dialog id="settings" aria-labelledby="setTitle"><div class="sheet">
+  <h2 id="setTitle">Settings</h2>
+  <div id="sets"></div>
+  <div class="row" style="justify-content:flex-end;margin-top:18px"><button id="setDone" class="main" autofocus>Done</button></div>
+</div></dialog>
+<dialog id="tour" aria-labelledby="tourTitle">
+  <div id="tourArt" aria-hidden="true"></div>
+  <div class="sheet">
+    <h2 id="tourTitle"></h2>
+    <p id="tourText"></p>
+    <div id="tourNav" class="row"><button id="tourBack">Skip</button><div id="dots"></div><button id="tourNext" class="main">Next</button></div>
+  </div>
+</dialog>
+<dialog id="news" aria-labelledby="newsTitle"><div class="sheet">
+  <p class="tag">New version</p>
+  <h2 id="newsTitle"></h2>
+  <ul id="newsNotes"></ul>
+  <p id="newsSay" class="dim">Your songs, saves and scores stay.</p>
+  <div class="row" style="justify-content:space-between;margin-top:22px"><button id="newsLater">Later</button><button id="newsGo" class="main" autofocus>Update</button></div>
+</div></dialog>
+<div id="toast" role="status" hidden><span id="toastText"></span><button id="undo">Undo</button></div>
+<div id="dock" role="region" aria-label="Player" hidden>
+  <button id="pause" class="icon" aria-label="Pause"></button>
+  <div>
+    <div id="dockTitle"></div>
+    <div class="row" style="gap:12px"><input id="seek" type="range" min="0" max="100" value="0" aria-label="Position in the beat" style="flex:1"><span id="time"></span></div>
+  </div>
+  <div class="row">
+    <button id="skip">Skip</button>
+    <button id="dockSave">Save</button>
+    <button id="dockNope">Not it</button>
+    <button id="dockCopy">Copy link</button>
+    <button id="auto" title="Play the next beat when this one ends">Autoplay</button>
+    <label id="volumeBox" class="row" style="font-size:14px">Volume <input id="volume" type="range" min="0" max="100"></label>
+  </div>
+</div>
+<audio id="player"></audio>
+<script>
+const $ = id => document.getElementById(id);
+let state = { library:[], picked:[], liked:[], known:[] }, styles = [];
+let beats = [], tab = "beats", busy = false, hookSong = null;
+const keep = { get(k, d) { try { return JSON.parse(localStorage.getItem("bf-" + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("bf-" + k, JSON.stringify(v)); } catch { /* storage is full or off */ } } };
+const ICONS = { play:"M7 4.5v15l13-7.5z", stop:"M6 6h12v12H6z", pause:"M6 4.5h4v15H6zM14 4.5h4v15h-4z", add:"M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z",
+  close:"M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z",
+  heart:"M12 20.5 4 12.6a5 5 0 0 1 7.1-7.1l.9.9.9-.9a5 5 0 0 1 7.1 7.1z" };
+function icon(name) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS(s.namespaceURI, "path");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); p.setAttribute("d", ICONS[name]); s.append(p);
+  return s;
+}
+function el(tag, props = {}, ...kids) {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...kids.filter(k => k != null));
+  return n;
+}
+async function call(path, body, headers = {}) {
+  const opts = body === undefined ? {} : { method:"POST", headers:{ "X-Beat-Finder":"1", ...headers },
+    body: body instanceof Blob ? body : JSON.stringify(body) };
+  let r;
+  try { r = await fetch(path, opts); }
+  catch { throw new Error("Beat Finder has stopped. Close this window and open it again."); }
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || "Something went wrong.");
+  return data;
+}
+function say(text, bad = false) { $("status").textContent = text; $("status").className = bad ? "bad" : ""; }
+function update(s) { state = s; draw(); }
+function remember() { keep.set("beats", beats.slice(0, 130)); keep.set("feed", feed); }
+const spinning = () => document.body.classList.toggle("live", busy || !!hookSong || !!(now && now.state === 1));
+
+// Playing the hook of one of your own songs
+const player = $("player");
+function playHook(s) {
+  if (hookSong === s.id) { stopHook(); return; }
+  if (scanning) { scanning = false; show(); }
+  stopBeats();
+  hookSong = s.id;
+  player.volume = volume / 100;
+  player.src = "/audio?id=" + s.id + "#t=" + s.hook_start;
+  player.play().catch(e => { if (e.name === "AbortError") return; stopHook(); say("I couldn't play that song. The file may have moved.", true); });
+  draw();
+}
+function stopHook() { player.pause(); hookSong = null; draw(); }
+const clock = secs => Math.floor(secs / 60) + ":" + String(Math.floor(secs % 60)).padStart(2, "0");
+function progress(s) {
+  // Before the player has jumped to the hook its clock reads 0, so never go below the start.
+  const done = Math.min(s.hook_length, Math.max(0, player.currentTime - s.hook_start));
+  return { left: clock(Math.ceil(s.hook_length - done)) + " left", width: 100 * done / s.hook_length + "%" };
+}
+player.ontimeupdate = () => {
+  const s = state.library.find(x => x.id === hookSong);
+  if (!s) return;
+  if (player.currentTime >= s.hook_start + s.hook_length) { stopHook(); return; }
+  const at = progress(s);
+  document.querySelectorAll(".left").forEach(n => n.textContent = at.left);
+  document.querySelectorAll(".bar i").forEach(n => n.style.width = at.width);
+};
+player.onended = stopHook;
+
+function songRow(s, picked) {
+  const on = hookSong === s.id;
+  return el("div", { className:"song" },
+    el("button", { className:"icon" + (on ? " on" : ""), ariaLabel:(on ? "Stop " : "Play hook of ") + s.name, onclick:() => playHook(s) }, icon(on ? "stop" : "play")),
+    el("div", { className:"about" }, el("p", { className:"name", textContent:s.name, title:s.name }),
+      el("span", { className:"dim", textContent:`${s.bpm} BPM, ${s.key}, ` }),
+      on ? el("span", { className:"left", textContent:progress(s).left }) : el("span", { className:"dim", textContent:clock(Math.ceil(s.hook_length)) + " hook" }),
+      on ? el("div", { className:"bar" }, el("i", { style:"width:" + progress(s).width })) : null),
+    el("button", { className:"icon", ariaLabel:(picked ? "Remove " : "Add ") + s.name,
+      onclick:() => call("/api/pick", { id:s.id, on:!picked }).then(update).catch(e => say(e.message, true)) }, icon(picked ? "close" : "add")));
+}
+function draw() {
+  const by = Object.fromEntries(state.library.map(s => [s.id, s]));
+  $("picked").replaceChildren(...state.picked.map(i => songRow(by[i], true)));
+  if (!state.picked.length) $("picked").append(el("p", { className:"dim", textContent:"No songs yet. Add one you like, or as many as you want." }));
+  const scroll = $("library").scrollTop, want = $("filter").value.trim().toLowerCase();
+  const rest = state.library.filter(s => !state.picked.includes(s.id) && s.name.toLowerCase().includes(want));
+  $("library").replaceChildren(...rest.map(s => songRow(s, false)));
+  if (!rest.length) $("library").append(el("p", { className:"dim", textContent:"No songs match that." }));
+  $("library").scrollTop = scroll; $("more").hidden = state.library.length === state.picked.length;
+  $("styles").replaceChildren(...styles.map(a => el("button", { textContent:a + " ×", ariaLabel:"Remove " + a,
+    onclick:() => { styles = styles.filter(x => x !== a); draw(); } })));
+  $("crews").replaceChildren(...Object.keys(state.scene?.crews || {}).map(c => el("button", { textContent:c, title:state.scene.crews[c].join(", "),
+    ariaPressed:String(styles.includes(c + " crew")), onclick:() => pickArtist(c + " crew") })));
+  const chip = a => el("button", { textContent:a, ariaPressed:String(styles.includes(a)), onclick:() => pickArtist(a) });
+  $("biggest").replaceChildren(...(state.scene?.biggest || []).map(chip));
+  $("scene").replaceChildren(...[...Object.entries(state.scene?.crews || {}), ...Object.entries(state.scene?.groups || {})].flatMap(([g, names]) => [el("h3", { textContent:g }), el("div", { className:"row chips" }, ...names.map(chip))]));
+  $("known").replaceChildren(...state.known.map(a => el("option", { value:a })));
+  $("go").disabled = busy || !state.picked.length;
+  const n = state.picked.length;
+  $("tagline").textContent = !n ? "Add some songs below to get started." : "New beats that hit like your beats.";
+  spinning();
+}
+$("filter").oninput = draw;
+
+// Playing beats in YouTube's own player
+const YT = "https://www.youtube-nocookie.com";
+let now = null;  // the beat playing: { b, card, frame, time, length, moved, state, error }
+let volume = keep.get("volume", 80), auto = keep.get("auto", true), seeking = false;
+function tellPlayer(func, ...args) { now?.frame.contentWindow?.postMessage(JSON.stringify({ event:"command", func, args }), YT); }
+function stopBeats() {
+  now = null; clip = [];
+  document.querySelectorAll(".beat.playing").forEach(c => { c.classList.remove("playing"); c.querySelector(".screen").replaceChildren(...cover(c.beat, c)); });
+  dock();
+}
+function playBeat(c, start = 0) {
+  stopHook(); stopBeats(); c.classList.add("playing");
+  const b = c.beat;
+  const frame = el("iframe", { allow:"autoplay; encrypted-media; fullscreen", referrerPolicy:"strict-origin-when-cross-origin", title:b.title,
+    src:`${YT}/embed/${b.id}?autoplay=1&enablejsapi=1&start=${start}&origin=${encodeURIComponent(location.origin)}` });
+  now = { b, card:c, frame, time:start, length:b.seconds, moved:0, state:-1, error:false };
+  frame.onload = () => frame.contentWindow?.postMessage(JSON.stringify({ event:"listening", id:1, channel:"widget" }), YT);
+  c.querySelector(".screen").replaceChildren(frame);
+  dock();
+}
+addEventListener("message", e => {
+  if (!now || e.origin !== YT || e.source !== now.frame.contentWindow) return;
+  let m; try { m = JSON.parse(e.data); } catch { return; }
+  if (m.event === "onReady" || m.event === "initialDelivery") tellPlayer("setVolume", volume);
+  if (m.event === "onError") {
+    now.error = true;
+    if (BLOCKED.includes(m.info) && tab !== "liked") { dropBlocked(now); return; }
+    if (!scanning) say("YouTube won't play that one here. Use Open on YouTube instead.", true);
+  }
+  const info = m.info;
+  if (!info || typeof info !== "object") return;
+  const before = now.state;
+  if (info.duration) now.length = info.duration;
+  if (info.playerState !== undefined) now.state = info.playerState;
+  if (info.currentTime !== undefined && info.currentTime !== now.time) { now.time = info.currentTime; now.moved = Date.now(); }
+  dock();
+  if (now.state === 0 && before !== 0 && !scanning && auto) playNext();
+});
+// Some uploads only play on YouTube itself. The player says so without playing, so check before showing any.
+const BLOCKED = [2, 100, 101, 150];
+function plays(b) {
+  return new Promise(done => {
+    const frame = el("iframe", { referrerPolicy:"strict-origin-when-cross-origin", title:"", tabIndex:-1, ariaHidden:"true",
+      style:"position:fixed;left:-900px;top:0;width:220px;height:130px;border:0",
+      src:`${YT}/embed/${b.id}?enablejsapi=1&origin=${encodeURIComponent(location.origin)}` });
+    const end = ok => { clearTimeout(timer); removeEventListener("message", listen); frame.remove(); done(ok); };
+    const listen = e => {
+      if (e.origin !== YT || e.source !== frame.contentWindow) return;
+      let m; try { m = JSON.parse(e.data); } catch { return; }
+      const video = m.info?.videoData;
+      if ((m.event === "onError" && BLOCKED.includes(m.info)) || video?.isPlayable === false) end(false);
+      else if (video?.isPlayable) { b.ok = true; end(true); }
+    };
+    const timer = setTimeout(() => end(true), 8000);  // no answer: if it is blocked, it goes when you play it
+    addEventListener("message", listen);
+    frame.onload = () => frame.contentWindow?.postMessage(JSON.stringify({ event:"listening", id:1, channel:"widget" }), YT);
+    document.body.append(frame);
+  });
+}
+async function vet(list) {
+  const todo = list.filter(b => !b.ok), bad = new Set();
+  await Promise.all(Array.from({ length:8 }, async () => {
+    for (let b; (b = todo.shift());) if (!await plays(b)) bad.add(b.id);
+  }));
+  if (bad.size) call("/api/blocked", { ids:[...bad] }).catch(() => {});
+  return list.filter(b => !bad.has(b.id));
+}
+function dropBlocked({ b, card:c }) {
+  call("/api/blocked", { ids:[b.id] }).catch(() => {});
+  const next = c.nextElementSibling;
+  beats = beats.filter(x => x.id !== b.id);
+  for (const g of feed) g.beats = g.beats.filter(x => x.id !== b.id);
+  stopBeats(); c.remove(); remember();
+  toast("Took out one that only plays on YouTube.");
+  if (!scanning && auto && next?.beat) playBeat(next);
+}
+function playNext() {
+  const cards = [...document.querySelectorAll(".beat")], next = cards[cards.indexOf(now?.card) + 1];
+  if (!next) { stopBeats(); return; }
+  playBeat(next); next.scrollIntoView({ behavior:"smooth", block:"center" });
+}
+function skip() { if (scanning) stopBeats(); else playNext(); }  // a listening run notices and plays the next one itself
+function cover(b, card) {
+  return [el("img", { src:`https://i.ytimg.com/vi/${b.id}/mqdefault.jpg`, alt:"", loading:"lazy" }),
+    el("button", { className:"play", ariaLabel:"Play " + b.title, onclick:() => {
+      if (scanning) { jump = b; stopBeats(); }  // the run carries on from the beat you picked
+      else playBeat(card);
+    } }, icon("play")),
+    b.match && !b.match.same ? el("div", { className:"score", textContent:Math.round(b.match.all) + "%", title:"How alike it sounds to your songs" }) : null].filter(Boolean);
+}
+
+// The player bar
+function dock() {
+  $("dock").hidden = !now; spinning();
+  if (!now) return;
+  const playing = now.state === 1 || now.state === 3 || now.state === -1;
+  if ($("pause").dataset.on !== String(playing)) { $("pause").dataset.on = playing; $("pause").replaceChildren(icon(playing ? "pause" : "play")); $("pause").ariaLabel = playing ? "Pause" : "Play"; }
+  $("dockTitle").textContent = now.b.title;
+  $("time").textContent = clock(now.time) + " / " + clock(now.length);
+  if (!seeking) $("seek").value = 100 * now.time / (now.length || 1);
+  $("dockSave").textContent = isLiked(now.b) ? "Saved" : "Save";
+  $("auto").ariaPressed = String(auto);
+}
+const togglePlay = () => tellPlayer(now?.state === 1 ? "pauseVideo" : "playVideo");
+$("pause").onclick = togglePlay;
+$("skip").onclick = skip;
+$("dockSave").onclick = () => now && setLike(now.b);
+$("dockNope").onclick = () => now && notIt(now.b, now.card);
+$("dockCopy").onclick = e => now && copyLink(now.b, e.currentTarget);
+$("auto").onclick = () => { auto = !auto; keep.set("auto", auto); dock(); };
+$("seek").oninput = () => { seeking = true; };
+$("seek").onchange = e => { seeking = false; if (now) tellPlayer("seekTo", e.target.value / 100 * now.length, true); };
+$("volume").value = volume;
+$("volume").oninput = e => { volume = +e.target.value; keep.set("volume", volume); tellPlayer("setVolume", volume); };
+addEventListener("keydown", e => {
+  if (!now || document.querySelector("dialog[open]") || e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.closest("input:not([type=range]),summary")) return;
+  if (e.key === " " && e.target.closest("button,input")) return;  // Space already presses that control
+  const act = { " ":togglePlay, n:skip, s:() => setLike(now.b), x:() => notIt(now.b, now.card) }[e.key.toLowerCase()];
+  if (act) { e.preventDefault(); act(); }
+});
+
+// Ears: hears this tab while a beat plays, with your permission
+const RATE = 22050, NEED = 12 * RATE;
+let ears = null, clip = [], clipSize = 0, scanning = false;
+async function openEars() {
+  if (ears) return;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({ video:true, preferCurrentTab:true, selfBrowserSurface:"include",
+      audio:{ echoCancellation:false, noiseSuppression:false, autoGainControl:false, suppressLocalAudioPlayback:false } });
+  } catch { throw new Error("Listening needs your OK. Press Listen and rank again, then choose Allow."); }
+  if (!stream.getAudioTracks().length) {
+    stream.getTracks().forEach(t => t.stop());
+    throw new Error("I got no sound. Press it again, keep tab audio switched on, then choose Allow.");
+  }
+  const ctx = new AudioContext({ sampleRate:RATE });
+  const code = `registerProcessor("ear", class extends AudioWorkletProcessor {
+    process(inputs) {
+      const ch = inputs[0];
+      if (ch.length) { const mono = new Float32Array(ch[0].length); for (const c of ch) for (let i = 0; i < c.length; i++) mono[i] += c[i] / ch.length; this.port.postMessage(mono); }
+      return true;
+    } });`;
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type:"text/javascript" })));
+  const node = new AudioWorkletNode(ctx, "ear");
+  node.port.onmessage = e => hear(e.data);
+  ctx.createMediaStreamSource(new MediaStream(stream.getAudioTracks())).connect(node);
+  ears = { stream, ctx };
+  stream.getTracks().forEach(t => t.onended = closeEars);
+}
+function closeEars() {
+  if (!ears) return;
+  ears.stream.getTracks().forEach(t => t.stop());
+  ears.ctx.close(); ears = null; clip = [];
+  if (scanning) { stopPressed = true; scanning = false; }  // sharing was switched off, so rank what was heard
+}
+function hear(samples) {
+  // Only while the beat itself is moving, past its intro, and not yet measured.
+  if (!now || now.sent || now.b.match || now.state !== 1 || Date.now() - now.moved > 1200 || now.time < now.b.seconds * 0.12) return;
+  if (!clip.length) clipSize = 0;
+  clip.push(samples); clipSize += samples.length;
+  if (clipSize >= NEED) { now.sent = true; measure(now, new Blob(clip)); clip = []; }
+}
+async function measure(playing, sound) {
+  try {
+    playing.b.match = (await call("/api/heard", sound, { "X-Id":playing.b.id, "X-Seconds":String(playing.b.seconds) })).match;
+    playing.card.classList.toggle("scored", !!playing.b.match && !playing.b.match.same);
+    playing.card.querySelector(".match").replaceChildren(...matchLine(playing.b));
+    if (!playing.card.classList.contains("playing")) playing.card.querySelector(".screen").replaceChildren(...cover(playing.b, playing.card));
+    remember();
+  } catch { playing.error = true; }
+}
+function matchLine(b) {
+  if (!b.match) return [el("p", { textContent:"Not listened to yet" })];
+  const m = b.match, parts = ["drums", "bass", "synth", "hook"], top = Math.max(...parts.map(p => m[p]));
+  if (m.same) return [el("p", { textContent:"This sounds like the same beat as " + m.like })];
+  return [el("p", { textContent:`${Math.round(m.all)}% alike to ${m.like}` }),
+    el("div", { className:"eq" }, ...parts.map(p => el("div", { className: m[p] === top ? "top" : "", title:`${p} ${m[p]}%` },
+      el("span", {}, el("i", { style:`height:${m[p]}%` })), `${p[0].toUpperCase() + p.slice(1)} ${m[p]}`)))];
+}
+const pause = ms => new Promise(r => setTimeout(r, ms));
+const ROUND = 5, LONGEST = 100;  // look for better beats after every 5 heard
+const average = list => Math.round(list.reduce((a, b) => a + b, 0) / list.length);
+let stopPressed = false, jump = null, queue = [];  // queue: beats you asked for with More like this, played before moving on
+async function scan() {
+  if (scanning) { stopPressed = true; scanning = false; return; }
+  try { await openEars(); } catch (e) { say(e.message, true); return; }
+  const from = now?.b;  // already playing one? Start there, not at the top
+  scanning = true; stopPressed = false; jump = null; tab = "beats"; show(); setFollow(false);
+  queue = [];
+  const scores = [], tried = new Set();
+  let last = from, spot = Math.max(0, beats.indexOf(from));
+  if (beats.includes(from) && !from.match) jump = from;
+  const place = () => { const i = beats.indexOf(last); if (i >= 0) spot = i; return spot; };
+  const open = b => !b.match && !tried.has(b);
+  // Always the next unheard beat down the page, and back to the top only after the last one.
+  const nextUp = () => {
+    queue = queue.filter(b => open(b) && beats.includes(b));
+    const i = place();
+    return queue.shift() || beats.slice(i).find(open) || beats.slice(0, i).find(open);
+  };
+  let missed = 0, sinceGrow = 0, growing = null, best = null;
+  const report = () => {
+    let text = `Listening to beat ${scores.length + missed + 1}.`;
+    if (best) text += ` Best so far: ${Math.round(best.match.all)}%.`;
+    if (scores.length >= ROUND * 2) text += ` First ${ROUND} averaged ${average(scores.slice(0, ROUND))}%, latest ${ROUND} average ${average(scores.slice(-ROUND))}%.`;
+    say(text + " Press Stop to see them ranked.");
+  };
+  const grow = () => call("/api/grow", { ids:beats.map(b => b.id), scene:look.scene }).then(r => vet(r.beats)).then(found => {
+    if (!scanning) return;
+    found = found.filter(b => !beats.some(x => x.id === b.id));
+    found.sort((a, b) => b.guess - a.guess);
+    const soon = found.slice(0, 3), later = found.slice(3);  // the most promising go right below the beat playing
+    const playing = [...document.querySelectorAll(".beat")].find(c => c.beat === last);
+    if (playing) { beats.splice(place() + 1, 0, ...soon); playing.after(...soon.map(card)); }
+    else later.unshift(...soon);
+    beats.push(...later); $("grid").append(...later.map(card)); remember();
+  }).catch(() => {}).finally(() => { growing = null; });
+  while (scanning && scores.length + missed < LONGEST) {
+    const b = jump || nextUp();
+    if (!b) {
+      const before = beats.length;
+      await (growing || (growing = grow()));
+      if (!jump && beats.length === before) break;  // nothing new left to find
+      continue;
+    }
+    jump = null; tried.add(b); last = b; place();
+    const heardBefore = !!b.match;
+    const c = [...document.querySelectorAll(".beat")].find(x => x.beat === b);
+    if (!c) continue;  // removed with Not it
+    report();
+    c.scrollIntoView({ behavior:"smooth", block:"center" });
+    playBeat(c, Math.floor(b.seconds * 0.25));
+    const mine = now;
+    let waited = 0;
+    // A beat you replay after it was scored plays to its end, or until you skip it. Pausing holds the run.
+    while (scanning && now === mine && !mine.error && (heardBefore ? mine.state !== 0 : !b.match && waited < 35000)) {
+      await pause(200);
+      if (mine.state !== 2) waited += 200;
+    }
+    if (!scanning) break;
+    if (heardBefore || (now !== mine && !b.match)) continue;  // skipped, so it counts as neither heard nor missed
+    if (!b.match) { missed++; continue; }
+    scores.push(b.match.all);
+    if (!b.match.same && (!best || b.match.all > best.match.all)) best = b;
+    if (++sinceGrow >= ROUND && !growing) { sinceGrow = 0; growing = grow(); }
+  }
+  const ended = scanning || stopPressed;
+  scanning = false; setFollow(wanted);
+  if (!ended) {  // you started something else yourself, so leave the page alone
+    $("scan").textContent = "Listen and rank";
+    return;
+  }
+  stopBeats();
+  const rank = b => b.match ? (b.match.same ? -1 : b.match.fit) : -2;
+  beats.sort((a, b) => rank(b) - rank(a));
+  const misses = beats.filter(b => b.match && !b.match.same && b.match.all < look.hide && !isLiked(b));
+  beats = beats.filter(b => !misses.includes(b));
+  if (misses.length) toast(`Hid ${misses.length} that didn't sound like your songs.`, () => {
+    $("toast").hidden = true; beats.push(...misses.filter(b => !beats.includes(b))); remember(); if (tab === "beats" && !now) show(); }, "Show them");
+  remember(); show(); scrollTo({ top:0, behavior:"smooth" });
+  say(scores.length ? `Best match first, from ${scores.length} ${scores.length === 1 ? "beat" : "beats"} heard.` + (missed ? ` ${missed} couldn't be heard.` : "")
+    : "No new beats were heard. Press it again and keep tab audio switched on.", !scores.length);
+}
+$("scan").onclick = scan;
+
+// Copying, saving and rejecting
+const link = b => "https://www.youtube.com/watch?v=" + b.id;
+async function copyLink(b, button) {
+  try { await navigator.clipboard.writeText(link(b)); }
+  catch { say("Copying was blocked. The link is " + link(b), true); return; }
+  button.textContent = "Copied!";
+  clearTimeout(button.timer); button.timer = setTimeout(() => button.textContent = "Copy link", 1800);
+}
+const isLiked = b => state.liked.some(x => x.id === b.id);
+function paintLike(button, b) {
+  const on = isLiked(b);
+  button.classList.toggle("liked", on); button.replaceChildren(icon("heart"), on ? "Saved" : "Save");
+}
+async function setLike(b) {
+  try {
+    state.liked = (await call("/api/like", { beat:b, on:!isLiked(b) })).liked;
+    if (tab === "liked" && !now) show();
+    else document.querySelectorAll(".beat").forEach(c => paintLike(c.querySelector(".save"), c.beat));
+    dock();
+  } catch (e) { say(e.message, true); }
+}
+let undoTimer, undoing = null;
+async function notIt(b, c) {
+  try { await call("/api/nope", { beat:b, on:true }); } catch (e) { say(e.message, true); return; }
+  const oldBeats = beats, spots = feed.map(g => g.beats), after = c.nextSibling, where = tab, mine = beats.indexOf(b);
+  beats = beats.filter(x => x.id !== b.id);
+  for (const g of feed) g.beats = g.beats.filter(x => x.id !== b.id);
+  const wasPlaying = now?.card === c, next = c.nextElementSibling;
+  if (wasPlaying) stopBeats();
+  c.remove(); remember();
+  if (wasPlaying && !scanning && auto && next?.beat) playBeat(next);
+  toast("Got it, less like that.", async () => {
+    $("toast").hidden = true;
+    try { await call("/api/nope", { beat:b, on:false }); } catch (e) { say(e.message, true); return; }
+    if (mine >= 0 && !beats.some(x => x.id === b.id) && oldBeats.length) beats.splice(Math.min(mine, beats.length), 0, b);
+    feed.forEach((g, i) => { if (spots[i]?.includes(b) && !g.beats.includes(b)) g.beats.push(b); });
+    if (tab === where) { if (after?.isConnected) $("grid").insertBefore(c, after); else $("grid").append(c); }
+    remember();
+  });
+}
+function toast(text, undo = null, label = "Undo") {
+  $("toastText").textContent = text; $("undo").textContent = label; $("undo").hidden = !undo; $("toast").hidden = false; undoing = undo;
+  clearTimeout(undoTimer); undoTimer = setTimeout(() => $("toast").hidden = true, 7000);
+}
+// More like this: searches in the background, so whatever is playing or being ranked carries on
+const digging = new Set();
+async function moreLike(b) {
+  const paint = () => document.querySelectorAll(".beat").forEach(c => { if (c.beat.id !== b.id) return;
+    const m = c.querySelector(".more"); m.disabled = digging.has(b.id); m.textContent = m.disabled ? "Finding more" : "More like this"; });
+  digging.add(b.id); paint(); toast("Finding more like that one. Keep listening.");
+  try {
+    const found = (await vet((await call("/api/more", { beat:b })).beats)).filter(x => !beats.some(y => y.id === x.id));
+    if (!found.length) { toast("I couldn't find new ones like that."); return; }
+    found.forEach(x => { x.asked = true; });
+    const at = beats.findIndex(x => x.id === b.id);
+    beats.splice(at + 1, 0, ...found);
+    if (scanning) queue.unshift(...found.filter(x => !x.match));
+    if (tab === "beats" && !busy) {  // added beside the cards already there, so a playing beat is not disturbed
+      const source = [...document.querySelectorAll(".beat")].find(c => c.beat.id === b.id), cards = found.map(card);
+      if (source) source.after(...cards); else $("grid").prepend(...cards);
+      $("scan").hidden = $("fresh").hidden = false;
+    }
+    remember();
+    toast(`Added ${found.length} more like that one` + (scanning ? ". They play next." : tab === "beats" ? ", right after it." : " to Beats."));
+  } catch (e) { toast(e.message); }
+  finally { digging.delete(b.id); paint(); }
+}
+$("undo").onclick = () => { const go = undoing; undoing = null; go?.(); };
+
+function card(b) {
+  const c = el("article", { className:"beat" + (b.match && !b.match.same ? " scored" : "") });
+  c.beat = b;
+  const save = el("button", { className:"save", onclick:() => setLike(b) });
+  paintLike(save, b);
+  c.append(el("div", { className:"screen" }, ...cover(b, c)),
+    el("div", { className:"info" },
+      el("div", { className:"title", textContent:b.title, title:b.title }),
+      el("div", { className:"dim", textContent:[b.channel, b.bpm && b.bpm + " BPM", b.key, b.views && b.views.toLocaleString() + " views"].filter(Boolean).join(", ") }),
+      el("div", { className:"dim match" }, ...matchLine(b)),
+      el("div", { className:"row" },
+        el("button", { className:"more", textContent:"More like this", disabled:busy || digging.has(b.id), onclick:() => moreLike(b) }),
+        el("button", { textContent:"Not it", hidden: tab === "liked", onclick:() => notIt(b, c) })),
+      el("div", { className:"row" }, save,
+        el("button", { className:"copy", textContent:"Copy link", ariaLive:"polite", onclick:e => copyLink(b, e.currentTarget) }),
+        el("a", { className:"dim", href:link(b), target:"_blank", rel:"noopener", textContent:"Open on YouTube" }))));
+  return c;
+}
+function show() {
+  document.querySelectorAll("[data-tab]").forEach(b => b.ariaPressed = String(b.dataset.tab === tab));
+  const list = tab === "beats" ? beats : tab === "liked" ? state.liked : feed.flatMap(g => g.beats);
+  if (busy) $("grid").replaceChildren(...Array.from({ length:8 }, () => el("div", { className:"ghost" })));
+  else $("grid").replaceChildren(...(tab === "feed" ? feed.flatMap(group) : list.map(card)));
+  if (tab === "feed") unread = 0;
+  badge();
+  $("fresh").hidden = $("scan").hidden = tab !== "beats" || !beats.length;
+  $("scan").textContent = scanning ? "Stop" : "Listen and rank";
+  if (busy) return;
+  if (tab === "feed") say(list.length ? "" : follower ? "Play a beat for a few seconds and more like it will show up here." : "Turn on following, then play any beat.");
+  else if (tab === "liked") say(list.length ? "" : "Beats you save will show up here.");
+  else say(list.length ? "Press Listen and rank to sort these by how close they sound to your songs." : "Press Find beats and new ones land here.");
+}
+async function run(path, body) {
+  scanning = false; stopBeats(); busy = true; $("fresh").disabled = $("scan").disabled = true; tab = "beats"; draw(); show();
+  say("Digging through YouTube. This takes about 10 seconds.");
+  let error;
+  try {
+    let found = (await call(path, body)).beats;
+    say("Making sure they all play here.");
+    found = await vet(found);
+    if (found.length) { beats = found; remember(); $("tabs").scrollIntoView({ behavior:"smooth", block:"start" }); }
+    else error = "Nothing new turned up. Try adding another artist.";
+  } catch (e) { error = e.message; }
+  busy = false; $("fresh").disabled = $("scan").disabled = false; draw(); show();
+  if (error) say(error, true);
+}
+$("go").onclick = () => run("/api/find", { styles, scene:look.scene });
+$("fresh").onclick = () => run("/api/find", { styles, fresh:true, scene:look.scene });
+document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { if (busy) return; scanning = false; stopBeats(); tab = b.dataset.tab; show(); });
+function pickArtist(a) {
+  if (styles.includes(a)) styles = styles.filter(x => x !== a);
+  else if (styles.length >= 6) toast("Six artists is the most it can search at once.");
+  else { styles.push(a); toast("Press Find beats to get only " + styles.join(", ") + "."); }
+  draw();
+}
+$("styleBox").onkeydown = e => {
+  const v = e.target.value.trim();
+  if (e.key !== "Enter" || !v) return;
+  if (styles.length >= 6) { say("Six artists is the most it can search at once.", true); return; }
+  e.target.value = "";
+  if (!styles.some(s => s.toLowerCase() === v.toLowerCase())) styles.push(v);
+  draw();
+};
+
+// Following: the app watches titles only while this connection is open
+let feed = [], follower = null, wanted = false, unread = 0;
+const group = g => g.beats.length ? [el("h2", { textContent:"Because you played " + g.title }), ...g.beats.map(card)] : [];
+function badge() { document.querySelector("[data-tab=feed]").textContent = "Following" + (unread ? ` (${unread} new)` : ""); }
+function setFollow(on) {
+  if (follower) { follower.close(); follower = null; }
+  if (on) {
+    follower = new EventSource("/api/follow");
+    follower.onmessage = e => followed(JSON.parse(e.data));
+  }
+}
+function drawFollow(text) {
+  $("ask").className = wanted ? "on" : "";
+  $("follow").textContent = wanted ? "Turn off" : "Turn on";
+  $("askText").textContent = text || (wanted ? "Following what you play" : "Want more beats like every beat you play?");
+}
+async function followed(m) {
+  if (m.kind === "found") m.beats = await vet(m.beats);
+  if (m.kind === "looking") drawFollow("Finding beats like " + m.title);
+  if (m.kind === "error") { wanted = false; setFollow(false); drawFollow(); say(m.text, true); }
+  if (m.kind !== "found") return;
+  drawFollow(m.beats.length ? "" : `I couldn't find more like ${m.title}`);
+  if (!m.beats.length) return;
+  const g = { title:m.title, beats:m.beats };
+  feed.unshift(g); feed = feed.slice(0, 12); remember();
+  if (tab === "feed") { $("grid").prepend(...group(g)); say(""); }  // added on top, so a playing beat keeps playing
+  else { unread += g.beats.length; badge(); }
+}
+$("follow").onclick = () => { wanted = !wanted; setFollow(wanted); drawFollow(); if (tab === "feed" && !now) show(); };
+
+// Adding songs
+async function add(files) {
+  const bad = [];
+  for (const [i, f] of [...files].entries()) {
+    say(`Studying ${f.name} (${i + 1} of ${files.length})`);
+    try { update(await call("/api/add", f, { "X-Name":encodeURIComponent(f.name) })); }
+    catch (e) { bad.push(`${f.name}: ${e.message}`); }
+  }
+  bad.length ? say(bad.join(" "), true) : say("Songs added. Press Find beats when you're ready.");
+}
+$("choose").onclick = () => $("files").click();
+$("files").onchange = e => { add([...e.target.files]); e.target.value = ""; };
+addEventListener("dragover", e => { e.preventDefault(); $("drop").classList.add("over"); });
+addEventListener("dragleave", e => { if (!e.relatedTarget) $("drop").classList.remove("over"); });
+addEventListener("drop", e => { e.preventDefault(); $("drop").classList.remove("over"); if (e.dataTransfer.files.length) add([...e.dataTransfer.files]); });
+
+// Settings
+const look = { theme:keep.get("theme", "black"), motion:keep.get("motion", "bubbles"), hide:keep.get("hide", 48), scene:keep.get("scene", true) };
+const windowsLight = matchMedia("(prefers-color-scheme:light)");
+function applyLook() {
+  document.documentElement.dataset.theme = look.theme === "windows" ? (windowsLight.matches ? "white" : "black") : look.theme;
+  document.documentElement.classList.toggle("moving", look.motion === "all");
+  document.documentElement.classList.toggle("still", look.motion === "none");
+}
+windowsLight.onchange = applyLook;
+applyLook();
+function choice(name, options) {
+  return el("div", { className:"row" }, ...options.map(([label, value]) => el("button", { textContent:label, ariaPressed:String(look[name] === value),
+    onclick:() => { look[name] = value; keep.set(name, value); applyLook(); drawSettings(); $("sets").querySelector(`[data-name=${name}] [aria-pressed=true]`)?.focus(); } })));
+}
+function sureButton(label, act) {  // asks once more before forgetting anything
+  let timer;
+  return el("button", { textContent:label, onclick:async e => {
+    const b = e.currentTarget;
+    if (!b.classList.contains("sure")) { b.classList.add("sure"); b.textContent = "Tap again to be sure"; timer = setTimeout(() => { b.classList.remove("sure"); b.textContent = label; }, 4000); return; }
+    clearTimeout(timer); b.classList.remove("sure"); b.disabled = true;
+    try { await act(); b.textContent = "Done"; } catch (err) { b.textContent = "Didn't work"; b.title = err.message; }
+  } });
+}
+function drawSettings() {
+  const line = (title, text, control, name = "") => { const n = el("div", { className:"set" }, el("div", {}, el("strong", { textContent:title }), el("p", { className:"dim", textContent:text })), control); n.dataset.name = name; return n; };
+  const saves = state.liked.length;
+  $("sets").replaceChildren(
+    line("Color", "Black, white, or the same as Windows.", choice("theme", [["Black", "black"], ["White", "white"], ["Match Windows", "windows"]]), "theme"),
+    line("Movement", "Bubbles pop up when you hover. Everything also spins the CD.", choice("motion", [["None", "none"], ["Bubbles", "bubbles"], ["Everything", "all"]]), "motion"),
+    line("Hide weak matches", "After Listen and rank, leave out beats that don't sound like your songs.", choice("hide", [["Off", 0], ["Normal", 48], ["Strict", 55]]), "hide"),
+    line("Underground artists", "Mix them into every search.", choice("scene", [["On", true], ["Off", false]]), "scene"),
+    line("Your saved beats", saves ? `${saves} saved. Copies the name and link of each one.` : "Nothing saved yet.", el("button", { textContent:"Copy all links", disabled:!saves, onclick:async e => {
+      const b = e.currentTarget;
+      try { await navigator.clipboard.writeText(state.liked.map(x => x.title + "\n" + link(x)).join("\n\n")); b.textContent = "Copied!"; } catch { b.textContent = "Copying was blocked"; }
+    } })),
+    line("Beats already shown", "They stay away from new searches. This lets them come back.", sureButton("Let them come back", () => call("/api/forget", { what:"shown" }))),
+    line("Not it list", "Forgets every beat you turned down.", sureButton("Clear the list", () => call("/api/forget", { what:"nope" }))),
+    line("What it learned by listening", "Forgets all the scores. Your songs and saves stay.", sureButton("Start over", async () => {
+      await call("/api/forget", { what:"scores" }); for (const b of [...beats, ...feed.flatMap(g => g.beats)]) b.match = null; remember(); if (!now) show(); })),
+    line("Beat Finder updates", `You have version ${state.version}.`, el("button", { textContent:"Check now", onclick:async e => {
+      const b = e.currentTarget, note = b.parentNode.querySelector("p"); b.disabled = true; b.textContent = "Checking";
+      try { const { news } = await call("/api/news?now"); if (news) { $("settings").close(); offer(news); } else note.textContent = `You have version ${state.version}, the newest one.`; }
+      catch (err) { note.textContent = err.message; }
+      b.disabled = false; b.textContent = "Check now";
+    } })),
+    line("YouTube search", "If searches stop working, this gets the newest version.", el("button", { textContent:"Check for update", onclick:async e => {
+      const b = e.currentTarget, note = b.parentNode.querySelector("p"); b.disabled = true; b.textContent = "Checking";
+      try { note.textContent = (await call("/api/update", {})).text; } catch (err) { note.textContent = err.message; }
+      b.disabled = false; b.textContent = "Check for update";
+    } })),
+    line("Tutorial", "See how it all works again.", el("button", { textContent:"Show tutorial", onclick:() => { $("settings").close(); tour(); } })));
+}
+$("gear").onclick = () => { drawSettings(); $("settings").showModal(); };
+$("setDone").onclick = () => $("settings").close();
+$("settings").onclick = e => { if (e.target === $("settings")) $("settings").close(); };
+
+// A new version of Beat Finder. Nothing changes until Update is pressed.
+let newest = null;
+function offer(news) {
+  newest = news;
+  $("newsTitle").textContent = news.title; $("newsNotes").replaceChildren(...news.notes.map(n => el("li", { textContent:n })));
+  $("newsSay").textContent = news.setup ? "This one is big, so it downloads a new setup file. Open it when it's done. Your songs, saves and scores stay." : "Your songs, saves and scores stay.";
+  $("newsGo").textContent = news.setup ? "Download" : "Update"; $("newsGo").disabled = $("newsLater").disabled = false;
+  $("news").showModal();
+}
+$("newsLater").onclick = () => $("news").close();
+$("news").oncancel = e => { if ($("newsLater").disabled) e.preventDefault(); };
+$("newsGo").onclick = async () => {
+  if (newest.setup) { open(newest.setup, "_blank", "noopener"); $("news").close(); return; }
+  $("newsGo").disabled = $("newsLater").disabled = true; $("newsGo").textContent = "Updating"; scanning = false; stopBeats();
+  try { await call("/api/newer", {}); }
+  catch (err) { $("newsSay").textContent = err.message; $("newsGo").textContent = "Try again"; $("newsGo").disabled = $("newsLater").disabled = false; return; }
+  await new Promise(r => setTimeout(r, 1200));
+  for (let i = 0; i < 60; i++) {
+    try { const s = await (await fetch("/api/state")).json(); keep.set("updated", { to:newest.version, got:s.version }); location.reload(); return; }
+    catch { await new Promise(r => setTimeout(r, 500)); }
+  }
+  $("newsSay").textContent = "It's taking long. Close Beat Finder and open it again."; $("newsLater").disabled = false;
+};
+async function checkNews() {  // only when nothing is going on, so it never interrupts a beat
+  try { const { news } = await call("/api/news"); if (news && !now && !scanning && !busy && !document.querySelector("dialog[open]")) offer(news); } catch {}
+}
+
+// The tutorial, shown by itself only the first time
+const TOUR = [
+  ["Start with a beat you love", "Drop in a song from your PC, or press Add songs. One is enough, and you can add as many as you like. I find the hook for you.", () => el("div", { className:"drop" }, icon("add"), "Drop your song here")],
+  ["Then press Find beats", "I search YouTube for beats in the same lane and mix in underground artists. Want one crew or artist only? Tap their name first.", () => el("div", { className:"fake" }, "Find beats")],
+  ["Let me listen and rank", "Press Listen and rank. A box pops up: keep tab audio switched on and choose Allow. I hear each beat play, score it, and keep hunting for better ones. Only the scores are kept, never the sound.", () => el("div", { className:"score", textContent:"87%" })],
+  ["Teach me your taste", "Save the ones you like and press Not it on the ones you don't. Every tap makes the next search better. Copy link grabs a beat to send to someone.", () => el("div", { className:"row", style:"flex-wrap:nowrap;gap:12px" }, el("div", { className:"fake sun" }, icon("heart"), "Save"), el("div", { className:"fake" }, "Not it"))],
+];
+let step = 0;
+function drawTour() {
+  const [title, text, art] = TOUR[step];
+  $("tourTitle").textContent = title; $("tourText").textContent = text; $("tourArt").replaceChildren(art());
+  $("dots").replaceChildren(...TOUR.map((_, i) => el("i", { className:i === step ? "on" : "" })));
+  $("tourBack").textContent = step ? "Back" : "Skip"; $("tourNext").textContent = step === TOUR.length - 1 ? "Let's go" : "Next";
+}
+function tour() { step = 0; drawTour(); $("tour").showModal(); $("tourNext").focus(); }
+$("tour").onclose = () => { keep.set("tour", true); checkNews(); };
+$("tourBack").onclick = () => { if (!step) $("tour").close(); else { step--; drawTour(); } };
+$("tourNext").onclick = () => { if (step === TOUR.length - 1) $("tour").close(); else { step++; drawTour(); } };
+if (!keep.get("tour", false)) tour();
+
+// Start, bringing back the beats from last time with up-to-date scores
+(async () => {
+  try {
+    update(await call("/api/state"));
+    const old = keep.get("beats", []), oldFeed = keep.get("feed", []);
+    if (old.length || oldFeed.length) {
+      const fresh = (await call("/api/restore", { beats:[...old, ...oldFeed.flatMap(g => g.beats)] })).beats;
+      const by = Object.fromEntries(fresh.map(b => [b.id, b]));
+      beats = old.map(b => by[b.id]).filter(Boolean);
+      feed = oldFeed.map(g => ({ title:g.title, beats:g.beats.map(b => by[b.id]).filter(Boolean) }));
+    }
+    show();
+    const older = [...beats, ...feed.flatMap(g => g.beats)], fine = new Set(await vet(older));  // ones kept from before this check existed
+    for (const b of older) if (!fine.has(b)) {
+      beats = beats.filter(x => x !== b);
+      for (const g of feed) g.beats = g.beats.filter(x => x !== b);
+      [...document.querySelectorAll(".beat")].find(c => c.beat === b)?.remove();
+    }
+    remember();
+  } catch (e) { say(e.message, true); }
+  const did = keep.get("updated", null);
+  if (did) { keep.set("updated", null); toast(did.got >= did.to ? "You're on the new version." : "That update didn't open right, so I kept the version you had."); }
+  else checkNews();
+})();
+</script>
+</body>
+</html>

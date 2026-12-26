@@ -1,0 +1,4 @@
+# Builds "Beat Finder.exe". Usage: build.ps1 <output folder>
+param([string]$out)
+$w=$PSScriptRoot; $py="$env:USERPROFILE\.beatfinder-env\Scripts\python.exe"
+& $py -m PyInstaller --noconfirm --log-level ERROR --onedir --windowed --name "Beat Finder" --icon "$w\icon.ico" --distpath "$out\dist" --workpath "$out\work" --specpath $out --add-data "$w\index.html;." --add-data "$w\icon.png;." --add-data "$w\underground.json;." --add-data "$w\scale.json;." --add-data "$w\version.json;." --add-binary "$((Get-Command ffmpeg).Source);." --collect-submodules winrt --exclude-module tkinter --exclude-module matplotlib --exclude-module PIL "$w\start.py"
